@@ -11,6 +11,7 @@ import (
  "ledgify/backend/internal/config"
  "ledgify/backend/internal/console"
  "ledgify/backend/internal/httpapi"
+ "ledgify/backend/internal/ledger"
  "ledgify/backend/internal/store"
 )
 
@@ -30,6 +31,8 @@ func run(ctx context.Context)error{
   if _,e:=pool.Exec(workerCtx,"DELETE FROM auth_rate_limits WHERE expires_at<now()-interval '1 hour'");e!=nil&&workerCtx.Err()==nil{slog.Warn("auth rate limit cleanup failed")}
  }}}()
  s:=auth.Service{DB:pool,Config:c}
+ checkoutService:=ledger.Service{Auth:s}
+ go checkoutService.RunCheckoutWorker(workerCtx)
  server:=&http.Server{Addr:":"+c.Port,Handler:httpapi.Router(s),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16384}
  done:=make(chan error,1);slog.Info("API listening","port",c.Port)
  go func(){done<-server.ListenAndServe()}()

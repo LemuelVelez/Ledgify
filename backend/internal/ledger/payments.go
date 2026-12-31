@@ -35,6 +35,7 @@ func(s Service) RecordCash(ctx context.Context,u auth.User,session string,in Cas
  var feeAmount int64
  e=tx.QueryRow(ctx,`SELECT f.amount_centavos FROM fees f JOIN users m ON m.id=$2 AND m.institution_id=f.institution_id WHERE f.id=$1 AND f.institution_id=$3 AND f.status='active' AND f.deleted_at IS NULL AND m.role='payer' AND m.status='active' AND m.deleted_at IS NULL AND (f.program='All Levels' OR f.program=m.program) FOR UPDATE OF f,m`,in.FeeID,in.PayerID,u.InstitutionID).Scan(&feeAmount);if e!=nil{return e}
  var id string;e=tx.QueryRow(ctx,`WITH generated AS (SELECT gen_random_uuid() AS id) INSERT INTO payments(id,payer_id,fee_id,period_year,period_month,amount_centavos,method,status,collected_by,reference_no,client_op_id) SELECT id,$1,$2,$3,$4,$5,'cash','posted',$6,'LDG-'||upper(replace(id::text,'-','')),$7 FROM generated RETURNING id::text`,in.PayerID,in.FeeID,in.Year,in.Month,in.AmountCentavos,u.ID,in.ClientOpID).Scan(&id);if e!=nil{return e}
+ if s.Auth.Config.CommissionAppliesToCash {if e=recordCommission(ctx,tx,u.InstitutionID,id,in.AmountCentavos,0,in.AmountCentavos,s.Auth.Config.CommissionBPS,true);e!=nil{return e}}
  p,e=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,u.InstitutionID,string(u.Role),u.ID,id));if e!=nil{return e}
  var total int64;e=tx.QueryRow(ctx,`SELECT COALESCE(sum(amount_centavos),0)::bigint FROM payments WHERE payer_id=$1 AND fee_id=$2 AND period_year=$3 AND period_month=$4 AND status='posted' AND deleted_at IS NULL`,in.PayerID,in.FeeID,in.Year,in.Month).Scan(&total);if e!=nil{return e}
  if total>feeAmount{if e=Audit(ctx,tx,u,"payment.overpayment",p.ID);e!=nil{return e}}
@@ -47,7 +48,7 @@ func(s Service) VoidPayment(ctx context.Context,u auth.User,session,id,reason st
  if old.Status=="void"{if old.VoidReason!=nil&&*old.VoidReason==reason{p=old;return nil};return Conflict("Payment already voided")};if old.Status!="posted"{return Conflict("Only posted payments can be voided")}
  // Accounting reversal only. A provider refund is a separate operation.
  if _,e=tx.Exec(ctx,`UPDATE payments SET status='void',void_reason=$2,version=version+1,updated_at=now() WHERE id=$1`,id,reason);e!=nil{return e}
- if _,e=tx.Exec(ctx,`INSERT INTO payout_ledger(institution_id,beneficiary,entry_type,amount_centavos,payment_id) SELECT institution_id,beneficiary,'adjustment',-amount_centavos,payment_id FROM payout_ledger WHERE payment_id=$1 AND institution_id=$2 AND entry_type='credit'`,id,u.InstitutionID);e!=nil{return e}
+ if _,e=tx.Exec(ctx,`INSERT INTO payout_ledger(institution_id,beneficiary,entry_type,amount_centavos,payment_id) SELECT institution_id,beneficiary,'adjustment',-amount_centavos,payment_id FROM payout_ledger WHERE payment_id=$1 AND institution_id=$2 AND entry_type IN ('credit','adjustment')`,id,u.InstitutionID);e!=nil{return e}
  p,e=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,u.InstitutionID,string(u.Role),u.ID,id));if e!=nil{return e};if e=paymentChanged(ctx,tx,u,p,"payment.voided");e!=nil{return e};return queuePaymentNotice(ctx,tx,p.ID,"payment_voided")});return
 }
 func paymentChanged(ctx context.Context,tx pgx.Tx,u auth.User,p Payment,action string)error{

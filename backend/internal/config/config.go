@@ -22,6 +22,10 @@ type Config struct {
 	Origins []string
 	AccessTTL, RefreshTTL time.Duration
 	DataKey, LookupKey []byte
+ PayMongoKey, PayMongoWebhookSecret string
+ PayMongoLive, CommissionAppliesToCash bool
+ PayMongoMethods []string
+ CommissionBPS int
 }
 
 func invalid(name string) error { return fmt.Errorf("invalid %s", name) }
@@ -101,5 +105,10 @@ func Load() (Config, error) {
 		if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && (c.Environment == "production" || u.Scheme != "http")) { return c, invalid("CORS_ALLOWED_ORIGINS") }
 		c.Origins = append(c.Origins, origin)
 	}
+ for _,p:=range []struct{name string;dst *string}{{"PAYMONGO_SECRET_KEY",&c.PayMongoKey},{"PAYMONGO_WEBHOOK_SECRET",&c.PayMongoWebhookSecret}}{v,e:=required(p.name);if e!=nil{return c,e};*p.dst=v}
+ for _,p:=range []struct{name string;dst *bool}{{"PAYMONGO_LIVE_MODE",&c.PayMongoLive},{"COMMISSION_APPLIES_TO_CASH",&c.CommissionAppliesToCash}}{v,e:=required(p.name);if e!=nil{return c,e};b,e:=strconv.ParseBool(v);if e!=nil{return c,invalid(p.name)};*p.dst=b}
+ prefix:="sk_test_";if c.PayMongoLive{prefix="sk_live_"};if !strings.HasPrefix(c.PayMongoKey,prefix){return c,invalid("PAYMONGO_SECRET_KEY mode")}
+ methods,e:=required("PAYMONGO_PAYMENT_METHODS");if e!=nil{return c,e};seen:=map[string]bool{};for _,m:=range strings.Split(methods,","){m=strings.TrimSpace(m);if m==""||seen[m]{return c,invalid("PAYMONGO_PAYMENT_METHODS")};seen[m]=true;c.PayMongoMethods=append(c.PayMongoMethods,m)}
+ rate,e:=required("PLATFORM_COMMISSION_BPS");if e!=nil{return c,e};c.CommissionBPS,e=strconv.Atoi(rate);if e!=nil||c.CommissionBPS<0||c.CommissionBPS>10000{return c,invalid("PLATFORM_COMMISSION_BPS")}
 	return c, nil
 }

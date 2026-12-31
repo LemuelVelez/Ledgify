@@ -82,6 +82,7 @@ func Router(s auth.Service)http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter,r *http.Request){fail(w,405,"method_not_allowed","Method not allowed")})
 	r.Get("/healthz",func(w http.ResponseWriter,r *http.Request){if s.DB.Ping(r.Context())!=nil{fail(w,503,"unavailable","Database unavailable");return};respond(w,200,map[string]string{"status":"ok"})})
 	r.Route("/v1",func(r chi.Router){
+        publicCheckoutRoutes(r,s)
 		r.Post("/auth/login",func(w http.ResponseWriter,r *http.Request){
 			var b struct{Email string `json:"email"`;Password string `json:"password"`}
 			if !decode(w,r,&b){return}
@@ -97,6 +98,7 @@ func Router(s auth.Service)http.Handler {
 		r.Group(func(r chi.Router){
 			r.Use(authenticate(s))
 			ledgerRoutes(r,s)
+            checkoutRoutes(r,s)
 			r.Get("/me",func(w http.ResponseWriter,r *http.Request){respond(w,200,r.Context().Value(identityKey{}).(identity).User)})
 			r.Post("/auth/logout",func(w http.ResponseWriter,r *http.Request){if err:=s.Logout(r.Context(),r.Context().Value(identityKey{}).(identity).Session);err!=nil{authError(w,err);return};w.WriteHeader(204)})
 			r.Post("/auth/change-password",func(w http.ResponseWriter,r *http.Request){
