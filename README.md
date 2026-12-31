@@ -63,3 +63,17 @@ All ledger routes require a bearer token and a completed password change. Lists 
 - `GET /v1/balances`, `GET /v1/dashboard`, `GET /v1/audit-logs`
 
 Updates and deactivations require the current record version. A cash payment requires a unique client operation UUID. Overpayments are retained and audited; voids require a reason and cannot be edited or deleted. A ledger void is an accounting operation, not a provider refund. Payment receipt and contact-change jobs are persisted for the backend notification worker.
+
+## Private records and encryption recovery
+
+Install the mobile encryption dependencies from the repository root:
+
+```bash
+npm install tweetnacl@1.0.3 @noble/hashes@1.8.0 base64-js@1.5.1
+```
+
+In the native app, open **Private records & recovery**. Each account creates its own X25519 identity. Choose a separate, high-entropy recovery passphrase (at least 16 characters); store it safely outside Ledgify. The app uses scrypt (N=32768, r=8, p=3) and authenticated secretbox encryption for the private-key backup. The server receives only the public key and encrypted backup. Signing out or switching accounts removes the local identity key; restore it with the recovery passphrase after signing in again. Do not sign out without a usable recovery passphrase. Losing both the device key and passphrase prevents recovery.
+
+Private payer profiles and payment notes use a fresh random secretbox key and nonce per version, with authenticated box wrapping for the enrolled payer and active enrolled staff. Use the recovery screen to enroll or recover a key and open a synced payer or payment record. New readers cannot decrypt existing records until a current reader re-encrypts them. Admin devices check for stale recipient sets on foreground and once per minute while online; **Update reader access now** also runs this process. If a record cannot be opened by the current admin, an existing authorized reader must reopen and save it with current recipients. Removal revokes server access immediately, but cannot erase previously obtained plaintext or keys; re-encryption protects new versions. The server is trusted to publish the correct public-key directory; this implementation does not provide independent key verification or protection from a malicious directory.
+
+Private editing and key recovery require an online native app, and private plaintext is never placed in the offline ledger, outbox, or server logs. The browser build does not enable private key operations. Amounts, account identifiers, phone numbers used for SMS, and transfer data must remain available to the backend for processing; they are not end-to-end encrypted. Server-side AES-GCM protects stored phone numbers and payout account numbers separately.

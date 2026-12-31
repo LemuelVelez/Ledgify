@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { AppState, Platform } from "react-native";
 import * as Network from "expo-network";
 import { ApiClient, offlineLimit, type SavedSession } from "@/lib/api/client";
+import { forgetDeviceKey, maintainPrivateKeys, PrivateRecords } from "@/lib/crypto/private-records";
 import { durable } from "@/lib/db/database";
 import * as repo from "@/lib/sync/repository";
 import { SyncEngine } from "@/lib/sync/engine";
@@ -24,6 +25,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   const networkRef=useRef(false);
   const [syncStatus,setSyncStatus]=useState<SyncStatus>("offline");
   const [syncError,setSyncError]=useState("");
+  const [privateKeyMaintenanceError,setPrivateKeyMaintenanceError]=useState("");
   const [now,setNow]=useState(Date.now);
   const [api]=useState(()=>new ApiClient(next=>{setSession(next);setNow(Date.now());}));
   const lifecycle=useRef(false);
@@ -55,6 +57,22 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   },[api,engine,launch,refreshLocal]);
   const currentUser=ready&&!startupError&&isValid(session,Date.now())&&(durable||online)?session!.user:null;
   const isAuthenticated=!!currentUser&&!currentUser.mustChangePassword;
+  const maintenanceID=currentUser?.id;
+  const maintenanceRole=currentUser?.role;
+  useEffect(()=>{
+    setPrivateKeyMaintenanceError("");
+    if(!online||!isAuthenticated||Platform.OS==="web"||!maintenanceID||!maintenanceRole||!allows(maintenanceRole,"keys.rotate"))return;
+    let alive=true;let running=false;
+    const run=async()=>{
+      const u=api.current?.user;
+      if(!alive||running||AppState.currentState!=="active"||!u||u.id!==maintenanceID||lifecycle.current)return;
+      running=true;
+      try{if(await new PrivateRecords(api,u).state()!=="ready")return;const result=await maintainPrivateKeys(api,u);if(alive)setPrivateKeyMaintenanceError(result.blocked?`${result.blocked} private record(s) need another existing reader or a later retry.`:"");}
+      catch(e){if(alive)setPrivateKeyMaintenanceError(message(e));}finally{running=false;}
+    };
+    void run();const timer=setInterval(()=>void run(),60000);const listener=AppState.addEventListener("change",state=>{if(state==="active")void run();});
+    return()=>{alive=false;clearInterval(timer);listener.remove();};
+  },[api,online,isAuthenticated,maintenanceID,maintenanceRole]);
   const pendingCount=repo.countPending(store);
   const data=useMemo(()=>currentUser&&isAuthenticated?repo.visible(store,currentUser):{users:[],fees:[],payments:[]},[store,currentUser,isAuthenticated]);
   const {users,fees,payments}=data;
@@ -70,7 +88,7 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     if(lifecycle.current)throw new Error("An account operation is in progress.");lifecycle.current=true;await engine.stop();
     try{
       const next=await api.login(email,password);
-      try{await repo.bindUser(next.user);}catch(e){try{await api.start(next);await api.logout();}finally{await api.clear();}throw e;}
+      try{const prior=(await repo.readState()).scope;await repo.bindUser(next.user);if(prior&&(prior.id!==next.user.id||prior.institutionId!==next.user.institutionId))await forgetDeviceKey(prior);}catch(e){try{await api.start(next);await api.logout();}finally{await api.clear();}throw e;}
       await api.start(next);setNow(Date.now());await refreshLocal();setOnline(true);networkRef.current=true;engine.resume();
     }finally{lifecycle.current=false;}
     launch(true);
@@ -86,12 +104,12 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
       const local=await repo.readState();if(repo.countPending(local)&&!discard)throw new Error("Unsynced changes exist. Synchronize them or explicitly confirm discarding them.");
       // Do not silently leave a server refresh token active on offline logout.
       if(api.current)await api.logout();else await api.clear();
-      await repo.clearLocal();await refreshLocal();
+      try{if(local.scope)await forgetDeviceKey(local.scope);}finally{await repo.clearLocal();await refreshLocal();}
     }finally{lifecycle.current=false;engine.resume();}
   }
   async function discardLocal(){
     if(lifecycle.current)throw new Error("An account operation is in progress.");lifecycle.current=true;await engine.stop();
-    try{if(api.current)await api.logout();else await api.clear();await repo.clearLocal();await refreshLocal();}finally{lifecycle.current=false;engine.resume();}
+    try{const local=await repo.readState();if(api.current)await api.logout();else await api.clear();try{if(local.scope)await forgetDeviceKey(local.scope);}finally{await repo.clearLocal();await refreshLocal();}}finally{lifecycle.current=false;engine.resume();}
   }
   async function mutate(action:(u:Identity)=>Promise<unknown>){
     const u=requireUser();if(!durable&&(!networkRef.current||!(await Network.getNetworkStateAsync().then(connected))))throw new Error("Internet is required on web.");
@@ -118,10 +136,10 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     const allowed=allows(currentUser.role,c.operation.entity==="member"?"members.write":c.operation.entity==="fee"?"fees.write":c.operation.entity==="payment"?"payments.cash":"sms.send");
     return {opId:c.operation.opId,entity:c.operation.entity,action:c.operation.action,status:c.result.status,message:allowed?(c.result.message??"The server could not apply this operation."):"Your current role cannot access this change.",canKeepMine:allowed&&c.result.status==="conflict"&&(c.operation.entity==="fee"||c.operation.entity==="member")&&!!c.result.server,...(allowed?{mine:c.optimistic,server:c.result.server}:{})};
   }):[];
-  const value={ready,startupError,currentUser,isAuthenticated,mustChangePassword:currentUser?.mustChangePassword??false,signIn,signOut,discardLocal,changePassword,activeInstitutionId,users,fees,payments,balances,dashboard,payerOptions,collectorOptions,feeOptions,createFee,updateFee,deleteFee,createUser,updateUser,deleteUser,createPayment,voidPayment,queueReminder,conflicts,resolveConflict,pendingCount,online,syncStatus:(!online?"offline":syncStatus) as SyncStatus,syncError,syncNow,api};
+  const value={ready,startupError,currentUser,isAuthenticated,mustChangePassword:currentUser?.mustChangePassword??false,signIn,signOut,discardLocal,changePassword,activeInstitutionId,users,fees,payments,balances,dashboard,payerOptions,collectorOptions,feeOptions,createFee,updateFee,deleteFee,createUser,updateUser,deleteUser,createPayment,voidPayment,queueReminder,conflicts,resolveConflict,pendingCount,online,syncStatus:(!online?"offline":syncStatus) as SyncStatus,syncError,syncNow,api,privateKeyMaintenanceError};
   return <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>;
 }
-type LedgerContextValue = {ready:boolean;startupError:string;currentUser:Identity|null;isAuthenticated:boolean;mustChangePassword:boolean;signIn:(e:string,p:string)=>Promise<void>;signOut:(discard?:boolean)=>Promise<void>;discardLocal:()=>Promise<void>;changePassword:(o:string,n:string)=>Promise<void>;activeInstitutionId:string;users:User[];fees:Fee[];payments:Payment[];balances:ReturnType<typeof localBalances>;dashboard:StoreState["dashboard"];payerOptions:{label:string;value:string}[];collectorOptions:{label:string;value:string}[];feeOptions:{label:string;value:string}[];createFee:(f:Fee)=>Promise<void>;updateFee:(f:Fee)=>Promise<void>;deleteFee:(id:string)=>Promise<void>;createUser:(u:User,password?:string)=>Promise<void>;updateUser:(u:User)=>Promise<void>;deleteUser:(id:string)=>Promise<void>;createPayment:(input:CashInput,id?:string)=>Promise<void>;voidPayment:(id:string,reason:string)=>Promise<void>;queueReminder:(input:ReminderInput)=>Promise<void>;conflicts:ConflictView[];resolveConflict:(id:string,choice:"mine"|"server")=>Promise<void>;pendingCount:number;online:boolean;syncStatus:SyncStatus;syncError:string;syncNow:()=>Promise<void>;api:ApiClient};
+type LedgerContextValue = {ready:boolean;startupError:string;currentUser:Identity|null;isAuthenticated:boolean;mustChangePassword:boolean;signIn:(e:string,p:string)=>Promise<void>;signOut:(discard?:boolean)=>Promise<void>;discardLocal:()=>Promise<void>;changePassword:(o:string,n:string)=>Promise<void>;activeInstitutionId:string;users:User[];fees:Fee[];payments:Payment[];balances:ReturnType<typeof localBalances>;dashboard:StoreState["dashboard"];payerOptions:{label:string;value:string}[];collectorOptions:{label:string;value:string}[];feeOptions:{label:string;value:string}[];createFee:(f:Fee)=>Promise<void>;updateFee:(f:Fee)=>Promise<void>;deleteFee:(id:string)=>Promise<void>;createUser:(u:User,password?:string)=>Promise<void>;updateUser:(u:User)=>Promise<void>;deleteUser:(id:string)=>Promise<void>;createPayment:(input:CashInput,id?:string)=>Promise<void>;voidPayment:(id:string,reason:string)=>Promise<void>;queueReminder:(input:ReminderInput)=>Promise<void>;conflicts:ConflictView[];resolveConflict:(id:string,choice:"mine"|"server")=>Promise<void>;pendingCount:number;online:boolean;syncStatus:SyncStatus;syncError:string;syncNow:()=>Promise<void>;api:ApiClient;privateKeyMaintenanceError:string};
 const LedgerContext=createContext<LedgerContextValue|null>(null);
 export function useLedger(){const value=useContext(LedgerContext);if(!value)throw new Error("LedgerProvider is required.");return value;}
 export function useAuthenticatedLedger(){const value=useLedger();if(!value.isAuthenticated||!value.currentUser)throw new Error("Authenticated workspace required.");return {...value,currentUser:value.currentUser};}

@@ -105,6 +105,7 @@ func Router(s auth.Service)http.Handler {
             smsRoutes(r,s)
             otpRoutes(r,s)
             payoutRoutes(r,s)
+            privateKeyRoutes(r,s)
 			r.Get("/me",func(w http.ResponseWriter,r *http.Request){respond(w,200,r.Context().Value(identityKey{}).(identity).User)})
 			r.Post("/auth/logout",func(w http.ResponseWriter,r *http.Request){if err:=s.Logout(r.Context(),r.Context().Value(identityKey{}).(identity).Session);err!=nil{authError(w,err);return};w.WriteHeader(204)})
 			r.Post("/auth/change-password",func(w http.ResponseWriter,r *http.Request){

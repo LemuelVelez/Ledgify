@@ -26,7 +26,7 @@ export function ScreenShell({ title, subtitle, currentRole, children }: ScreenSh
   const [signingOut,setSigningOut]=useState(false);
   const handleSignOut = async (discard = false) => {
     if(signingOut)return;
-    if(pendingCount>0&&!discard){setConfirmDiscard(true);return;}
+    if(!discard){setConfirmDiscard(true);return;}
     setSigningOut(true);
     try { await signOut(discard); router.replace("/auth"); }
     catch (e) { setSignOutError(e instanceof Error ? e.message : "Sign-out failed."); }
@@ -60,8 +60,9 @@ export function ScreenShell({ title, subtitle, currentRole, children }: ScreenSh
           <Ionicons name={syncStatus==="offline"?"cloud-offline-outline":syncStatus==="syncing"?"sync-outline":syncStatus==="error"?"alert-circle-outline":"cloud-done-outline"} size={19} color={syncStatus==="error"?colors.danger:colors.primary}/>
           <Text style={{color:colors.text,fontWeight:"500"}}>{syncStatus === "syncing" ? "Syncing" : syncStatus === "offline" ? "Offline" : syncStatus === "error" ? "Sync needs attention" : "Online"}{pendingCount ? ` · ${pendingCount} pending` : ""}</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Private records and encryption recovery" onPress={()=>router.push("/encryption-recovery")} style={{minHeight:44,flexDirection:"row",alignItems:"center",gap:spacing.sm}}><Ionicons name="shield-checkmark-outline" size={19} color={colors.primary}/><Text style={{color:colors.text,fontWeight:"500"}}>Private records &amp; recovery</Text></Pressable>
         {syncError ? <Text style={{color:colors.danger,fontSize:12}}>{syncError}</Text> : null}
-        {confirmDiscard ? <View style={{padding:spacing.md,gap:spacing.sm,backgroundColor:colors.card,borderRadius:radius.lg}}><Text style={{color:colors.danger}}>Sign out and discard {pendingCount} unsynchronized change(s)? This cannot be undone.</Text><Pressable disabled={signingOut} onPress={()=>void handleSignOut(true)} style={{minHeight:44}}><Text style={{color:colors.danger,fontWeight:"600"}}>Discard and sign out</Text></Pressable><Pressable onPress={()=>setConfirmDiscard(false)} style={{minHeight:44}}><Text style={{color:colors.primary}}>Cancel</Text></Pressable></View> : null}
+        {confirmDiscard ? <View style={{padding:spacing.md,gap:spacing.sm,backgroundColor:colors.card,borderRadius:radius.lg}}><Text style={{color:colors.danger}}>{pendingCount>0?`Sign out and discard ${pendingCount} unsynchronized change(s)? This cannot be undone. `:"Sign out of this device? "}Your device encryption key will be removed; recovery requires your passphrase.</Text><Pressable disabled={signingOut} onPress={()=>void handleSignOut(true)} style={{minHeight:44}}><Text style={{color:colors.danger,fontWeight:"600"}}>{pendingCount>0?"Discard and sign out":"Sign out"}</Text></Pressable><Pressable onPress={()=>setConfirmDiscard(false)} style={{minHeight:44}}><Text style={{color:colors.primary}}>Cancel</Text></Pressable></View> : null}
         {signOutError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{signOutError}</Text> : null}
         <View style={styles.body}>{children}</View>
       </View>
