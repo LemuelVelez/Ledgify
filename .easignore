@@ -1,50 +1,32 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
-# dependencies
+# EAS Build receives the Expo project, not server source or credentials.
 node_modules/
-
-# Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
-
-# Native
+/ios
+/android
 .kotlin/
+.metro-health-check*
+*.tsbuildinfo
+app-example
+.env
+.env.*
 *.orig.*
 *.jks
 *.p8
 *.p12
+*.pfx
 *.key
+*.pem
 *.mobileprovision
-
-# Metro
-.metro-health-check*
-
-# debug
+credentials.json
 npm-debug.*
 yarn-debug.*
 yarn-error.*
-
-# macOS
 .DS_Store
-*.pem
-
-# local env files
-.env
-.env.*
-!.env.example
-
-# typescript
-*.tsbuildinfo
-
-app-example
-
-# generated native folders
-/ios
-/android
-
-# EAS receives the Expo app only, not the Go backend or deployment files.
+/.git/
+/.claude/
 /backend/
 /migrate/
 /seed/
@@ -53,6 +35,7 @@ app-example
 /Dockerfile
 /docker-compose.yml
 /.dockerignore
-# Do not upload even the combined root example to the mobile build workers.
-/.env
-/.env.*
+/DELETE.patch
+/DELETE.sh
+/bin/
+/*.zip

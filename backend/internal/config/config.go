@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/mail"
 	"net/url"
  "path/filepath"
@@ -20,6 +21,7 @@ type Config struct {
 	Environment, Port, DatabaseURL, JWTSecret, AdminEmail, AdminPassword, AdminPhone string
 	PublicAPIURL, AppDeepLink string
 	Origins []string
+	TrustedProxies []*net.IPNet
 	AccessTTL, RefreshTTL time.Duration
 	DataKey, LookupKey []byte
  PayMongoKey, PayMongoWebhookSecret string
@@ -119,6 +121,16 @@ func Load() (Config, error) {
 		if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && (c.Environment == "production" || u.Scheme != "http")) { return c, invalid("CORS_ALLOWED_ORIGINS") }
 		c.Origins = append(c.Origins, origin)
 	}
+ // Trust forwarded client addresses only from explicitly configured proxy networks.
+ if value := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_CIDRS")); value != "" {
+  for _, raw := range strings.Split(value, ",") {
+   _, network, err := net.ParseCIDR(strings.TrimSpace(raw))
+   if err != nil { return c, invalid("TRUSTED_PROXY_CIDRS") }
+   ones, _ := network.Mask.Size()
+   if ones == 0 { return c, invalid("TRUSTED_PROXY_CIDRS (all-address ranges are not allowed)") }
+   c.TrustedProxies = append(c.TrustedProxies, network)
+  }
+ }
  for _,p:=range []struct{name string;dst *string}{{"PAYMONGO_SECRET_KEY",&c.PayMongoKey},{"PAYMONGO_WEBHOOK_SECRET",&c.PayMongoWebhookSecret}}{v,e:=required(p.name);if e!=nil{return c,e};*p.dst=v}
  for _,p:=range []struct{name string;dst *bool}{{"PAYMONGO_LIVE_MODE",&c.PayMongoLive},{"COMMISSION_APPLIES_TO_CASH",&c.CommissionAppliesToCash}}{v,e:=required(p.name);if e!=nil{return c,e};b,e:=strconv.ParseBool(v);if e!=nil{return c,invalid(p.name)};*p.dst=b}
  prefix:="sk_test_";if c.PayMongoLive{prefix="sk_live_"};if !strings.HasPrefix(c.PayMongoKey,prefix){return c,invalid("PAYMONGO_SECRET_KEY mode")}

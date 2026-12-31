@@ -9,18 +9,27 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ledgify.jrmsu-tc.tech"
-      }
+      },
+      "environment": "development"
     },
     "preview": {
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ledgify.jrmsu-tc.tech"
+      },
+      "environment": "preview",
+      "android": {
+        "buildType": "apk"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ledgify.jrmsu-tc.tech"
+      },
+      "environment": "production",
+      "android": {
+        "buildType": "app-bundle"
       }
     }
   },

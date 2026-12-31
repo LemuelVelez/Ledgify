@@ -1,79 +1,191 @@
 # Ledgify
 
-Expo SDK 54 / React Native 0.81 mobile application and Go/PostgreSQL backend for Jewels Christian Baptist School Inc.
+School fee and collection management for JEWELS CHRISTIAN BAPTIST SCHOOL INC. The existing Expo SDK 54 application remains at the repository root. Go and PostgreSQL provide the authoritative ledger, authentication, synchronization, PayMongo integration, and notification processing.
 
-## Current implementation
+**Public API origin:** `https://ledgify.jrmsu-tc.tech` (HTTP must redirect to HTTPS). The mobile application uses the same origin with the `/v1` API prefix. There is one application container; PostgreSQL and MySMS are separately managed services. Expo/EAS distributes the mobile app independently of the backend.
 
-Phases 1–6 add database migrations, administrator bootstrap, authentication, ledger operations, PayMongo checkout and commission accounting, SMS/email notifications, OTP and payout operations. Provider-specific payout institution fields and e-wallet account formats still require confirmation. The offline synchronization API, mobile API client, SQLCipher cache and conflict resolution are now integrated. End-to-end encryption and the full checkout, payout and notification screens remain incomplete. Do not deploy this intermediate revision for real collections.
+## 1. Local setup
 
-## Environment and local development
+Use Go 1.23 or later and a Node.js release supported by Expo SDK 54. Apply all earlier phase archives in order before using this revision. Keep the original project files that were not included in the changed-file archives. Neither `DELETE.patch` nor `DELETE.sh` is required now.
 
-There is exactly one environment file: `.env` at the repository root. Copy the root template and replace server-side example values. Do not commit `.env` or create `backend/.env`.
+### Environment
+
+From the repository root, copy the single environment template:
 
 ```bash
 cp .env.example .env
 ```
 
-Start an independently managed PostgreSQL database before running the following commands from the repository root (Go 1.23 or later). The checked-in `go.work` resolves the local `migrate` and `seed` command modules; do not set `GOWORK=off` for these root commands. For local development, set `APP_ENV=development`, point `DATABASE_URL` at the local database, and use the actual local API address for `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` (a LAN IP rather than localhost on a physical phone). Add `http://localhost:8081` to the exact CORS origin list if using Expo web locally. For production, use HTTPS and a certificate-verified PostgreSQL connection (`sslmode=verify-full`). Real environment variables override the root file.
+Populate the root `.env` with real values. There is no `backend/.env`. Real environment variables override the file for the backend. The only client-visible variable is `EXPO_PUBLIC_API_URL`. Never add an API key, database password, OTP secret, signing secret, or other confidential value to any `EXPO_PUBLIC_*` variable or EAS environment. Do not commit the real `.env`.
+
+Generate independent random keys locally (run the second command separately for each of `DATA_ENCRYPTION_KEY`, `LOOKUP_HMAC_KEY`, and `OTP_HMAC_KEY`):
 
 ```bash
+openssl rand -hex 32
+openssl rand -base64 32
+```
+
+Use the first result for `JWT_SECRET`. Store the AES and HMAC keys securely and retain them across deployments and database restores. Changing the data encryption key without a migration prevents access to existing encrypted data. Use a unique temporary bootstrap password at least 12 characters long. Use PayMongo test credentials and `PAYMONGO_LIVE_MODE=false` during development. Leave `PAYMONGO_WALLET_ACCOUNT_NUMBER` empty to disable withdrawals.
+
+For local development only, set `APP_ENV=development`, and point `DATABASE_URL` to your development PostgreSQL database. Set `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` to the appropriate local origin; use the computer's reachable LAN address instead of `localhost` on a physical phone. PayMongo return URLs and external webhooks require a publicly accessible HTTPS endpoint, so use an HTTPS deployment for those flows. `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins, without trailing slashes. The local Expo web origin is typically `http://localhost:8081`; native apps do not need browser CORS origins. Leave `TRUSTED_PROXY_CIDRS` empty for a directly accessed development API.
+
+### Database and API
+
+Start the external PostgreSQL resource and create the database and application user. Supply its connection string as `DATABASE_URL`. The user needs permission to apply Ledgify's schema migrations and read/write application tables. No other database connection variables are used. Use URL encoding for special characters in connection credentials.
+
+All commands below run from the repository root. The tracked `go.work` file supplies the local `migrate` and `seed` command modules. Do not set `GOWORK=off` when using them.
+
+```bash
+go -C backend mod tidy
+go work sync
 go run migrate
 go run seed
 go run ./backend/cmd/api
 ```
 
-Migration status: `go run migrate status`. Roll back the most recent migration: `go run migrate down` (interactive confirmation; back up first). Seeding is idempotent and does not reset existing passwords. The first admin must change their temporary password before accessing ledger routes.
+Commit dependency checksum files generated by Go. If a compiler or editor reports `module lookup disabled by GOPROXY=off`, remove the process/editor override (`unset GOPROXY` on Bash), set `go env -w GOPROXY=https://proxy.golang.org,direct`, then repeat the dependency commands. Keep Go checksum verification enabled.
 
-From the repository root in a separate terminal:
+Other root commands:
+
+| Command | Purpose |
+| --- | --- |
+| `go run migrate status` | List applied and pending migrations. |
+| `go run migrate down` | Roll back the latest migration after confirmation; take a database backup first. |
+| `go run seed` | Idempotent starting data and first admin; does not reset existing passwords. |
+
+The API checks schema and administrator readiness but never applies migrations itself. The first administrator signs in with the configured temporary password and changes it before accessing ledger routes. Only administrators can create additional users; there is no public registration. `admin`, `bursar`, and `payer` are the supported runtime roles.
+
+### Mobile dependencies and development
+
+Keep the existing Expo, React, and React Native versions. Update the lockfile through npm, not manual edits:
 
 ```bash
+npm install
 npx expo install expo-sqlite expo-secure-store expo-crypto expo-network expo-dev-client
-npx expo start --dev-client
-```
-
-## Coolify: one API container, external PostgreSQL
-
-- Create PostgreSQL as a separate resource in Coolify. Configure its TLS certificate and connection URL, and grant the API container network access. Use the reachable internal database hostname and ensure the certificate matches it. No PostgreSQL or Redis service is included in the API image.
-- Create one Dockerfile-based application from this repository. Set base directory `/`, Dockerfile `/Dockerfile`, port `8080`, and the sole public domain `https://ledgify.jrmsu-tc.tech`. Enable the reverse proxy's HTTPS certificate and HTTP-to-HTTPS redirect. The API listens on HTTP internally; do not expose it directly to the internet.
-- Enter the root `.env.example` settings in Coolify's runtime environment, replacing the required placeholders. Set `PUBLIC_API_URL=https://ledgify.jrmsu-tc.tech`, `APP_ENV=production`, `PORT=8080`, and a valid external `DATABASE_URL`. Keep signing/encryption secrets stable across deployments. Never pass server secrets as Docker build arguments.
-- The image contains `migrate`, `seeder` and `api`. The entrypoint executes migrations, then seeding, then replaces itself with the API process. If either database command fails, the API does not start. The API itself only checks schema/bootstrap readiness.
-- Use `/healthz` for the health check. The optional root Compose file also starts only one API container; it never creates a database.
-
-The same public backend origin is used for Expo and payment/SMS webhook callbacks. Keep the integration in its test environment until the remaining phases and deployment validation are complete.
-
-## Expo / EAS deployment
-
-Use the existing Expo project on expo.dev. All EAS build profiles set `EXPO_PUBLIC_API_URL=https://ledgify.jrmsu-tc.tech`. Do not upload the root `.env` or server secrets to Expo or configure them in EAS. The `.easignore` excludes the backend and all environment files. Expo only needs the public API URL.
-
-Install the SDK 54 native dependencies using `npx expo install expo-sqlite expo-secure-store expo-crypto expo-network expo-dev-client`. This updates the npm lockfile through the package manager. SQLCipher requires a development build and does not work in Expo Go. Use `eas build --profile development --platform android` (or `--platform ios`), install the build, then run `npx expo start --dev-client`. Rebuild whenever the native config changes.
-
-## Offline synchronization
-
-Native devices maintain a SQLCipher database keyed using SecureStore. First login and password changes require internet. Cached sessions can be used for up to seven days since successful authentication with the API. Cash payments, fee and member writes, and reminder requests are queued with UUID operation IDs; the server makes the final authorization decision. Temporary offline payment references are replaced with official receipts after sync. Only one pending change per fee or member is allowed until that change synchronizes or its conflict is resolved. This prevents conflicting edits of the same base version from being silently merged. Temporary member passwords are stored only in the encrypted native outbox until the operation is applied or explicitly discarded. Web uses an in-memory cache and requires internet; do not close a browser tab while a retry is pending. The header shows connection state, unresolved changes and a link to the sync screen. Pull to refresh or use Sync now. Sign-out requires server revocation when a session exists, and unsynchronized changes are retained unless the user explicitly discards them. Online payment, payout and private-record encryption screens are still pending.
-
-## API routes implemented in phases 1–2
-
-All ledger routes require a bearer token and a completed password change. Lists accept `limit` (1–500, default 100) and `offset`. Balances and dashboard accept `periodYear` and `periodMonth` together; omission selects the current Asia/Manila period. All money is in integer centavos at the API boundary.
-
-- `GET /healthz`
-- `POST /v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/change-password`; `GET /v1/me`
-- `GET|POST /v1/fees`, `GET|PUT /v1/fees/{id}`, `POST /v1/fees/{id}/deactivate`
-- `GET|POST /v1/members`, `GET|PUT /v1/members/{id}`, `POST /v1/members/{id}/deactivate`
-- `GET|POST /v1/payments`, `GET /v1/payments/{id}`, `POST /v1/payments/{id}/void`
-- `GET /v1/balances`, `GET /v1/dashboard`, `GET /v1/audit-logs`
-
-Updates and deactivations require the current record version. A cash payment requires a unique client operation UUID. Overpayments are retained and audited; voids require a reason and cannot be edited or deleted. A ledger void is an accounting operation, not a provider refund. Payment receipt and contact-change jobs are persisted for the backend notification worker.
-
-## Private records and encryption recovery
-
-Install the mobile encryption dependencies from the repository root:
-
-```bash
 npm install tweetnacl@1.0.3 @noble/hashes@1.8.0 base64-js@1.5.1
 ```
 
-In the native app, open **Private records & recovery**. Each account creates its own X25519 identity. Choose a separate, high-entropy recovery passphrase (at least 16 characters); store it safely outside Ledgify. The app uses scrypt (N=32768, r=8, p=3) and authenticated secretbox encryption for the private-key backup. The server receives only the public key and encrypted backup. Signing out or switching accounts removes the local identity key; restore it with the recovery passphrase after signing in again. Do not sign out without a usable recovery passphrase. Losing both the device key and passphrase prevents recovery.
+Commit the updated `package-lock.json`. SQLCipher is enabled in `app.json`; it requires a native development or distribution build and is not supported by Expo Go. With the backend running and the development build installed:
 
-Private payer profiles and payment notes use a fresh random secretbox key and nonce per version, with authenticated box wrapping for the enrolled payer and active enrolled staff. Use the recovery screen to enroll or recover a key and open a synced payer or payment record. New readers cannot decrypt existing records until a current reader re-encrypts them. Admin devices check for stale recipient sets on foreground and once per minute while online; **Update reader access now** also runs this process. If a record cannot be opened by the current admin, an existing authorized reader must reopen and save it with current recipients. Removal revokes server access immediately, but cannot erase previously obtained plaintext or keys; re-encryption protects new versions. The server is trusted to publish the correct public-key directory; this implementation does not provide independent key verification or protection from a malicious directory.
+```bash
+npx expo start --dev-client
+```
 
-Private editing and key recovery require an online native app, and private plaintext is never placed in the offline ledger, outbox, or server logs. The browser build does not enable private key operations. Amounts, account identifiers, phone numbers used for SMS, and transfer data must remain available to the backend for processing; they are not end-to-end encrypted. Server-side AES-GCM protects stored phone numbers and payout account numbers separately.
+## 2. Coolify deployment: one application container
+
+1. Create PostgreSQL as a separate Coolify database resource, with persistent storage and backups. Put the API and database on a reachable private network. Do not publish the database port to the internet. Configure database TLS so `sslmode=verify-full` can validate the database hostname and certificate. If a private CA is used, mount its public certificate read-only in the API container and specify its path through `sslrootcert` in `DATABASE_URL`. The DSN hostname must match the certificate; do not bypass verification to work around a certificate error.
+2. Point the DNS record for `ledgify.jrmsu-tc.tech` to the Coolify server. Create a Git-based application using the Dockerfile build pack with base directory `/`, Dockerfile `/Dockerfile`, and internal exposed port `8080`.
+3. Assign only `https://ledgify.jrmsu-tc.tech` as the public domain. Enable the proxy's TLS certificate and HTTP-to-HTTPS redirect. Do not publish port 8080 directly to the host or configure a second public service.
+4. Copy the root template variables into Coolify's runtime environment, replacing every required placeholder. Set `APP_ENV=production`, `PORT=8080`, `PUBLIC_API_URL=https://ledgify.jrmsu-tc.tech` and the external PostgreSQL URL. Keep server secrets out of build arguments. For IP-based login limits behind Traefik, set `TRUSTED_PROXY_CIDRS` to the actual trusted proxy peer address(es), ideally exact `/32` or `/128` CIDRs. Never trust arbitrary clients or a shared network containing untrusted containers. Traefik must sanitize or append the actual connecting IP to `X-Forwarded-For`. Without this setting the server ignores forwarding headers and the proxy's connections share a rate-limit bucket.
+5. Configure HTTP health checking on the internal port `8080`, path `/healthz`, expected status 200. Allow a startup window for database connection retries, migrations and seeding. Deploy the application. The image includes `api`, `migrate` and `seeder`; its entrypoint runs the two database commands before starting the API in the same container. A database command failure prevents the API from starting. Retain the required bootstrap configuration for this startup sequence, even after the first administrator exists.
+
+The database and MySMS are not built by the Ledgify Dockerfile. The backend runs as an unprivileged user with a minimal init process. The root Compose file is an optional local alternative to the Coolify Dockerfile resource. It starts only the API and binds the host port to loopback; it does not create PostgreSQL, Redis, or a second public endpoint. The mobile app is not hosted in this container.
+
+Coolify references: [Dockerfile deployments](https://coolify.io/docs/applications/builds/dockerfile), [runtime environment variables](https://coolify.io/docs/applications/configuration/environment-variables), [health checks](https://coolify.io/docs/applications/configuration/health-checks), and [domains](https://coolify.io/docs/core/networking/domains).
+
+## 3. PayMongo configuration
+
+Use the same test/live mode for keys, webhooks, payment methods, and the selected wallet. Keep `PAYMONGO_LIVE_MODE=false` for integration work. Enable only payment channels approved for your account. The gateway receives integer centavos, never a client-provided commission or a client-controlled payment status.
+
+### Hosted checkout webhook
+
+In the PayMongo dashboard, open Settings → Webhooks and create an HTTPS endpoint:
+
+```text
+https://ledgify.jrmsu-tc.tech/v1/webhooks/paymongo
+```
+
+Subscribe to `checkout_session.payment.paid`. Save the endpoint signing secret as `PAYMONGO_WEBHOOK_SECRET` in the Coolify runtime environment and redeploy if it changes. The backend verifies the raw body and the signed timestamp against the matching test/live signature. Repeated deliveries cannot create a second payment. The hosted checkout return address is generated by the server under `/v1/pay/return`; the mobile scheme is `ledgify://checkout-result`. The return itself never posts a payment.
+
+The commission rate defaults to 200 basis points (2%). Online collections credit the platform and school ledger balances after provider deductions. Cash stays outside the provider wallet; leave `COMMISSION_APPLIES_TO_CASH=false` unless you explicitly want a commission liability against the school's ledger. Voiding a payment is a ledger correction, not an automatic PayMongo refund.
+
+### Transfers and payouts
+
+Leave the wallet account variable empty until the institution has confirmed the PayMongo wallet and transfer setup, including institution codes, e-wallet account formats, and transfer fees. This disables withdrawals while allowing the rest of the API to start. Only the admin can withdraw platform funds; only the bursar can withdraw the school share. A school destination requires admin approval. Account changes and withdrawals require a password and OTP. The callback URL is supplied automatically per payout:
+
+```text
+https://ledgify.jrmsu-tc.tech/v1/webhooks/paymongo/transfers/{payoutId}
+```
+
+This is a transfer-specific callback, not an additional fixed checkout webhook subscription. Its body is not authoritative: the backend retrieves the transfer from PayMongo before changing accounting. Pending transfers with a known provider ID are polled. A submission with an unknown result retains its hold and must not be resent automatically. If no provider ID becomes available, compare the payout reference with PayMongo and obtain support before any manual resolution; there is no operator reconciliation endpoint for that case in this revision.
+
+References: [Hosted checkout quick start](https://docs.paymongo.com/docs/payment-channels-hosted-checkout-quick-start), [checkout concepts and webhooks](https://docs.paymongo.com/docs/payment-channels-key-concepts), and [money movement](https://docs.paymongo.com/docs/money-movement-moving-money-with-api).
+
+## 4. MySMS and email
+
+MySMS is a separate service; its code and infrastructure are unchanged. Connect an authorized Android SMS device with an active SIM to that service. Set `MYSMS_BASE_URL` to its own HTTPS origin without a trailing slash, and `MYSMS_API_KEY` to the gateway credential. Optionally configure `MYSMS_DEVICE_ID` and the zero-based `MYSMS_SIM_SLOT`. These are backend runtime values only.
+
+In the MySMS dashboard, open Webhooks and create a subscription called Ledgify with the delivery URL:
+
+```text
+https://ledgify.jrmsu-tc.tech/v1/webhooks/mysms
+```
+
+Select `MESSAGE_SENT`, `MESSAGE_DELIVERED`, and `MESSAGE_FAILED`. Deselect `MESSAGE_RECEIVED`; Ledgify does not process incoming messages. The supplied MySMS source also supports `UNKNOWN_STATE` on its API, but its create-webhook dashboard does not expose that event. Where available through the authenticated subscription API, include `UNKNOWN_STATE` along with the three delivery events. See the deployed MySMS OpenAPI documentation for its webhook subscription endpoint and use the exact event names. Do not create two overlapping subscriptions for the same device. Choose the Ledgify SMS device or all authorized devices as appropriate, enable the subscription, and set a random signing secret of at least 20 characters. Put that same value in `MYSMS_WEBHOOK_SECRET`. Keep the server clock synchronized: delivery validation uses the signed `X-Textbee-Signature` timestamp. A send acceptance is not proof of delivery.
+
+Configure authenticated SMTP with TLS. Port 587 uses STARTTLS; port 465 uses implicit TLS. Use the real mail server hostname and a sender authorized by that server. OTPs are delivered to the account's saved email or phone, never to a destination supplied by a withdrawal request. Other reminders respect opt-in and Asia/Manila reminder hours. SMS failures do not reverse payments. The SMS provider necessarily receives the phone and message contents; SMS is not end-to-end encrypted.
+
+## 5. Expo/EAS deployment
+
+The existing EAS project ID and Android package are preserved. The iOS bundle identifier is set to `com.lem07.Ledgify` to match the existing Android identifier namespace; register it in the appropriate Apple Developer account if iOS is distributed. The native configurations use the supplied school seal, SQLCipher, SecureStore and the `ledgify` deep-link scheme.
+
+The EAS development, preview and production profiles explicitly use `https://ledgify.jrmsu-tc.tech`. `.easignore` excludes the backend, Go command modules, root and nested `.env` files, and local credential files from the mobile build upload. Do not copy server variables into expo.dev. Review the associated EAS environments and remove any conflicting API URL or secret variables. The profiles require the appropriate account and platform credentials, supplied through EAS rather than source control.
+
+From the repository root:
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest build --profile development --platform android
+```
+
+Install the development build, then run `npx expo start --dev-client`. For internal distribution and store production releases:
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+npx eas-cli@latest build --profile production --platform android
+```
+
+The preview profile produces an installable APK; production creates an Android App Bundle. For iOS, use `--platform ios` with Apple signing and distribution credentials. When ready for store submission, use `npx eas-cli@latest submit --profile production --platform android` (or `ios`). Store approval and distribution are external processes. Rebuild the native binary whenever native dependencies or app configuration change. Do not publish this unvalidated financial implementation for real collections or payouts.
+
+References: [Expo SDK 54](https://docs.expo.dev/versions/v54.0.0/), [EAS build configuration](https://docs.expo.dev/build/eas-json/), [EAS upload exclusions](https://docs.expo.dev/build-reference/easignore/), [EAS environment variables](https://docs.expo.dev/eas/environment-variables/).
+
+## 6. Offline synchronization and encryption
+
+Native devices use a SQLCipher database keyed via SecureStore. First login and password changes require internet. Offline access is limited to seven days since successful online authentication. Cash recording, fee/member changes and reminder requests are queued with UUID operation IDs. The server decides permission, status and final references. Conflicts must be resolved explicitly. Only one pending change per fee or member is allowed at a time. Temporary member credentials are stored only in the encrypted native outbox until synchronization or explicit discard. Browser state is memory-only and needs an online session; do not close the browser while a retry is pending. Sign-out requires server revocation and warns about queued changes.
+
+Open **Private records & recovery** in the native app to enroll an account-specific X25519 identity. Keep a separate high-entropy recovery passphrase of at least 16 characters in a safe place outside Ledgify. The backup is encrypted with a key derived by scrypt (N=32768, r=8, p=3). The server never receives the recovery passphrase or the plaintext private key. Signing out removes the local identity key; use the passphrase to recover it when signing back in. Losing both the device key and passphrase makes the data unrecoverable.
+
+Private profile fields and payment notes are encrypted with a new random secretbox key and nonce for each version, with authenticated box wrapping for eligible enrolled readers. The server's public-key directory is trusted; independent key verification is not implemented. When reader access changes, a current authorized reader must re-encrypt existing records. Admin devices attempt this maintenance while online; the recovery screen also exposes the update action. Removing access cannot erase data or keys already obtained by the removed reader. Private editing, recovery and key maintenance require an online native device. Private plaintext is not placed in the sync outbox. Money, payment fields and phone numbers required by integrations cannot be end-to-end encrypted; the backend encrypts stored phone and payout account numbers with AES-GCM.
+
+## 7. API overview
+
+All ledger, sync, payout and private-record endpoints require a bearer token and completed temporary password change. List endpoints support pagination. Balances and dashboard accept `periodYear` and `periodMonth`; omission selects the current Asia/Manila period. Amounts use integer centavos.
+
+| Area | Routes (under `/v1`, except health) |
+| --- | --- |
+| Health | `GET /healthz` at the root |
+| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`; `GET /me` |
+| Ledger | `GET/POST /fees`, `/members`, `/payments`; `GET/PUT /fees/{id}`, `/members/{id}`; `POST /fees/{id}/deactivate`, `/members/{id}/deactivate`, `/payments/{id}/void`; `GET /payments/{id}`, `/balances`, `/dashboard`, `/audit-logs` |
+| Checkout | `POST /checkouts`; `GET /checkouts/{id}`, `/pay/return`; `POST /webhooks/paymongo` |
+| Payout | `GET /payouts`, `/payouts/summary`, `/payout-institutions`; `GET/PUT /payout-accounts/{beneficiary}`; `POST /payout-accounts/{beneficiary}/approve`, `/payouts/prepare`, `/payouts/confirm`, `/webhooks/paymongo/transfers/{payoutId}` |
+| OTP and SMS | `POST /otp/{challengeId}/resend`, `/sms/reminders`, `/webhooks/mysms`; `GET /sms` |
+| Sync | `POST /sync/push`; `GET /sync/pull?cursor=` |
+| Encryption | `GET/PUT /keys/me`, `/encrypted-records/{type}/{id}`; `GET /keys/recipients`, `/encrypted-records/rotation` |
+
+## 8. Implementation status
+
+The nine scheduled phases have been worked through. The following marks distinguish delivered implementation from complete fulfillment of the specification. "Done" here means code delivered, not tested or certified.
+
+| Phase | Status | Main files / remaining requirements |
+| --- | --- | --- |
+| 1. Backend foundation | Done | `backend/commands/`, `backend/internal/config/`, `auth/`, `rbac/`, `store/`, `migrations/`, root command modules |
+| 2. Ledger | Done | `backend/internal/ledger/`, `httpapi/ledger.go`, audit and balance queries |
+| 3. Checkout | Done | `internal/paymongo/client.go`, `ledger/checkout.go`, `ledger/commission.go`, checkout webhook |
+| 4. Notifications, OTP and payouts | Not done | Core implementations in `internal/sms/`, `mail/`, `jobs/`, `otp/`, `payout/`; receiving institution display/type and e-wallet number formats need provider confirmation; unknown submissions without an ID lack an operator reconciliation workflow |
+| 5. Sync API | Done | `internal/sync/`, `httpapi/sync.go`, sync migrations |
+| 6. Mobile offline layer | Done | `lib/api/`, `lib/db/`, `lib/sync/`, `providers/LedgerProvider.tsx`; one pending edit per fee/member and online sign-out are implementation choices |
+| 7. Private-record encryption | Done | `internal/privatekeys/`, `lib/crypto/`, recovery screen; requires an authorized online reader and trusted key directory |
+| 8. Mobile screens | Not done | New theme, branding, role tabs, checkout, payout, SMS, receipt and profile screens; searchable provider-driven institution names/types, initial OTP channel availability and web checkout still incomplete |
+| 9. Deployment configuration | Done | Root `.env.example`, ignore files, `app.json`, `eas.json`, `Dockerfile`, entrypoint, `docker-compose.yml`, README |
+
+**STATUS: INCOMPLETE.** Phases 4 and 8 have outstanding requirements. All nine phases have received code; production readiness is not established. No tests, builds, linters or application verification were run, as instructed. Keep PayMongo in test mode and payouts disabled until provider-specific details, remaining UI requirements and release validation are complete.

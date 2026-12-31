@@ -1,16 +1,25 @@
-# Only backend sources enter the container build context.
+# Build context contains only the Dockerfile and backend source.
 **
 !Dockerfile
 !backend/
 !backend/**
-# Never include secrets or local artifacts, even under backend/.
+
+# Never copy runtime env files, secrets or local build artifacts into images.
 **/.env
 **/.env.*
 **/.git
 **/.git/**
 **/node_modules
 **/node_modules/**
+**/credentials.json
 **/*.pem
 **/*.key
 **/*.p12
 **/*.pfx
+**/*.p8
+**/*.jks
+**/*.zip
+backend/bin/
+backend/api
+backend/migrate.exe
+backend/seeder.exe

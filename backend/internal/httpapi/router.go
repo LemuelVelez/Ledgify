@@ -42,9 +42,29 @@ func Require(permission string)func(http.Handler)http.Handler {
 		next.ServeHTTP(w,r)
 	})}
 }
-func requestIP(r *http.Request) string {
-	// Forwarded headers are not trusted without an explicitly configured proxy.
-	host,_,err:=net.SplitHostPort(r.RemoteAddr);if err!=nil{return r.RemoteAddr};return host
+func requestIP(r *http.Request, trusted []*net.IPNet) string {
+ host, _, err := net.SplitHostPort(r.RemoteAddr)
+ if err != nil { host = r.RemoteAddr }
+ peer := net.ParseIP(host)
+ if peer == nil { return host }
+ isTrusted := func(ip net.IP) bool {
+  for _, network := range trusted { if network.Contains(ip) { return true } }
+  return false
+ }
+ // Never accept a client-supplied X-Forwarded-For from a direct or unknown peer.
+ if !isTrusted(peer) { return peer.String() }
+ header := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+ if header == "" || len(header) > 2048 { return peer.String() }
+ chain := strings.Split(header, ",")
+ if len(chain) > 16 { return peer.String() }
+ // Traefik appends the connecting address. Walk right to left, discarding
+ // trusted hops; never trust the attacker-controlled leftmost entry blindly.
+ for i := len(chain)-1; i >= 0; i-- {
+  ip := net.ParseIP(strings.TrimSpace(chain[i]))
+  if ip == nil { return peer.String() }
+  if !isTrusted(ip) { return ip.String() }
+ }
+ return peer.String()
 }
 func limit(w http.ResponseWriter,r *http.Request,s auth.Service,keys ...string)bool {
 	allowed,err:=s.AllowAttempt(r.Context(),keys...);if err!=nil{authError(w,err);return false}
@@ -90,7 +110,7 @@ func Router(s auth.Service)http.Handler {
 			if !decode(w,r,&b){return}
 			email:=strings.ToLower(strings.TrimSpace(b.Email))
 			if len(email)>254||len(b.Password)>1024{authError(w,auth.ErrCredentials);return}
-			if !limit(w,r,s,"login:ip:"+requestIP(r),"login:email:"+email){return}
+			if !limit(w,r,s,"login:ip:"+requestIP(r,s.Config.TrustedProxies),"login:email:"+email){return}
 			t,err:=s.Login(r.Context(),b.Email,b.Password);if err!=nil{authError(w,err);return};respond(w,200,t)
 		})
 		r.Post("/auth/refresh",func(w http.ResponseWriter,r *http.Request){
@@ -111,7 +131,7 @@ func Router(s auth.Service)http.Handler {
 			r.Post("/auth/change-password",func(w http.ResponseWriter,r *http.Request){
 				var b struct{OldPassword string `json:"oldPassword"`;NewPassword string `json:"newPassword"`};if !decode(w,r,&b){return}
 				i:=r.Context().Value(identityKey{}).(identity)
-				if !limit(w,r,s,"password:ip:"+requestIP(r),"password:user:"+i.User.ID){return}
+				if !limit(w,r,s,"password:ip:"+requestIP(r,s.Config.TrustedProxies),"password:user:"+i.User.ID){return}
 				t,err:=s.ChangePassword(r.Context(),i.User,i.Session,b.OldPassword,b.NewPassword);if err!=nil{authError(w,err);return};respond(w,200,t)
 			})
 		})

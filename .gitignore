@@ -1,45 +1,43 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
-# dependencies
+# Dependencies and generated Expo output
 node_modules/
-
-# Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
-
-# Native
+/ios
+/android
 .kotlin/
+.metro-health-check*
+*.tsbuildinfo
+app-example
+
+# Runtime environment: only the root template belongs in Git.
+.env
+.env.*
+!/.env.example
+
+# Credentials and signing material
 *.orig.*
 *.jks
 *.p8
 *.p12
+*.pfx
 *.key
+*.pem
 *.mobileprovision
+credentials.json
 
-# Metro
-.metro-health-check*
-
-# debug
+# Local logs, OS metadata and obsolete patch helpers
 npm-debug.*
 yarn-debug.*
 yarn-error.*
-
-# macOS
 .DS_Store
-*.pem
+/DELETE.patch
+/DELETE.sh
 
-# local env files
-.env
-.env.*
-!.env.example
-
-# typescript
-*.tsbuildinfo
-
-app-example
-
-# generated native folders
-/ios
-/android
+# Go build artifacts; keep go.sum and go.work.sum tracked when generated.
+/backend/api
+/backend/migrate.exe
+/backend/seeder.exe
+/backend/bin/
+/bin/
