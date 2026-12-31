@@ -30,19 +30,22 @@ const accountFields=`id::text,beneficiary,type,institution_name,bic,account_name
 func scanAccount(r pgx.Row)(Account,error){var a Account;e:=r.Scan(&a.ID,&a.Beneficiary,&a.Type,&a.InstitutionName,&a.BIC,&a.Name,&a.LastFour,&a.Status,&a.Version,&a.UpdatedAt,&a.number);return a,e}
 func account(ctx context.Context,q queryer,inst,b,status string)(Account,error){return scanAccount(q.QueryRow(ctx,`SELECT `+accountFields+` FROM payout_accounts WHERE institution_id=$1 AND beneficiary=$2 AND status=$3 AND deleted_at IS NULL`,inst,b,status))}
 func(s Service) Accounts(ctx context.Context,u auth.User,b string)([]Account,error){if !canRead(u,b){return nil,ledger.Forbidden()};rows,e:=s.Auth.DB.Query(ctx,`SELECT `+accountFields+` FROM payout_accounts WHERE institution_id=$1 AND beneficiary=$2 AND status IN ('active','pending') AND deleted_at IS NULL ORDER BY status`,u.InstitutionID,b);if e!=nil{return nil,e};defer rows.Close();out:=[]Account{};for rows.Next(){a,e:=scanAccount(rows);if e!=nil{return nil,e};out=append(out,a)};return out,rows.Err()}
-func(s Service) Institutions(ctx context.Context,u auth.User)(map[string][]json.RawMessage,error){if e:=ledger.Permit(u,"payouts.read");e!=nil{return nil,e};out:=map[string][]json.RawMessage{};for _,rail:=range []string{"instapay","pesonet"}{v,e:=s.client().Institutions(ctx,rail);if e!=nil{return nil,unavailable()};out[rail]=v};return out,nil}
+func(s Service) Institutions(ctx context.Context,u auth.User)([]paymongo.Institution,error){if e:=ledger.Permit(u,"payouts.read");e!=nil{return nil,e};out,e:=s.client().AvailableInstitutions(ctx);if e!=nil{return nil,unavailable()};return out,nil}
 type AccountInput struct{Type string `json:"type"`; InstitutionName string `json:"institutionName"`; BIC string `json:"bic"`; Name string `json:"accountName"`; Number string `json:"accountNumber"`; Password string `json:"password"`; Channel string `json:"channel"`}
 type proposal struct{Type,InstitutionName,BIC,Name,Number,ActiveID,PendingID string;ActiveVersion,PendingVersion int64}
-var digits=regexp.MustCompile(`^[0-9]{4,34}$`)
 var bicPattern=regexp.MustCompile(`^[A-Z0-9]{8}([A-Z0-9]{3})?$`)
 func snapshot(ctx context.Context,q queryer,inst,b string)(proposal,error){var p proposal;for _,status:=range []string{"active","pending"}{a,e:=account(ctx,q,inst,b,status);if errors.Is(e,pgx.ErrNoRows){continue};if e!=nil{return p,e};if status=="active"{p.ActiveID=a.ID;p.ActiveVersion=a.Version}else{p.PendingID=a.ID;p.PendingVersion=a.Version}};return p,nil}
 func sameSnapshot(a,b proposal)bool{return a.ActiveID==b.ActiveID&&a.ActiveVersion==b.ActiveVersion&&a.PendingID==b.PendingID&&a.PendingVersion==b.PendingVersion}
 func(s Service) PrepareAccount(ctx context.Context,u auth.User,session,b string,in AccountInput)(otp.Challenge,error){
  action,perm:="account_set","payout_accounts.platform.write";if b=="school"{action,perm="account_submit","payout_accounts.school.submit"}else if b!="platform"{return otp.Challenge{},ledger.Bad("Invalid beneficiary")};if e:=ledger.Permit(u,perm);e!=nil{return otp.Challenge{},e}
- in.Number=strings.TrimSpace(in.Number);in.BIC=strings.ToUpper(strings.TrimSpace(in.BIC));in.Name=strings.TrimSpace(in.Name);in.InstitutionName=strings.TrimSpace(in.InstitutionName)
- if in.Type=="ewallet"{phone,e:=cryptox.NormalizePhone(in.Number);if e!=nil||!strings.HasPrefix(phone,"+639")||len(phone)!=13{return otp.Challenge{},ledger.Bad("Enter a Philippine registered mobile number")};if !strings.HasPrefix(in.Number,"09"){return otp.Challenge{},ledger.Bad("Enter the registered e-wallet number in 09XXXXXXXXX format")}}
- if (in.Type!="bank"&&in.Type!="ewallet")||!digits.MatchString(in.Number)||!bicPattern.MatchString(in.BIC)||len(in.Name)<1||len(in.Name)>150||len(in.InstitutionName)<1||len(in.InstitutionName)>150||strings.ContainsAny(in.Name+in.InstitutionName,"\r\n\x00"){return otp.Challenge{},ledger.Bad("Invalid account details")}
- lists,e:=s.Institutions(ctx,u);if e!=nil{return otp.Challenge{},e};if !paymongo.ContainsInstitution(lists["instapay"],in.BIC)&&!paymongo.ContainsInstitution(lists["pesonet"],in.BIC){return otp.Challenge{},ledger.Bad("Institution is not supported")}
+ in.BIC=strings.ToUpper(strings.TrimSpace(in.BIC));in.Name=strings.TrimSpace(in.Name)
+ if !bicPattern.MatchString(in.BIC)||len(in.Name)<1||len(in.Name)>150||strings.ContainsAny(in.Name,"\r\n\x00"){return otp.Challenge{},ledger.Bad("Invalid account details")}
+ lists,e:=s.Institutions(ctx,u);if e!=nil{return otp.Challenge{},e};var selected *paymongo.Institution;for i:=range lists{if lists[i].BIC==in.BIC{selected=&lists[i];break}}
+ if selected==nil||!selected.Selectable{return otp.Challenge{},ledger.Bad("Institution or account format is not supported")}
+ if in.Type!=""&&in.Type!=selected.Type{return otp.Challenge{},ledger.Bad("Institution type changed. Refresh the receiving institution list")}
+ in.Type=selected.Type;in.InstitutionName=selected.Name
+ if len(in.InstitutionName)>150||strings.ContainsAny(in.InstitutionName,"\r\n\x00"){return otp.Challenge{},ledger.Bad("Institution name is unsupported")}
+ in.Number,e=selected.NormalizeAccountNumber(in.Number);if e!=nil{return otp.Challenge{},ledger.Bad(e.Error())}
  p,e:=snapshot(ctx,s.Auth.DB,u.InstitutionID,b);if e!=nil{return otp.Challenge{},e};p.Type=in.Type;p.InstitutionName=in.InstitutionName;p.BIC=in.BIC;p.Name=in.Name;p.Number=in.Number;raw,e:=json.Marshal(p);if e!=nil{return otp.Challenge{},e}
  return s.codes().Prepare(ctx,u,session,in.Password,in.Channel,otp.Binding{Action:action,Beneficiary:b,AccountID:p.ActiveID,AccountVersion:p.ActiveVersion,Destination:in.InstitutionName+" ending "+in.Number[len(in.Number)-4:],Payload:raw})
 }

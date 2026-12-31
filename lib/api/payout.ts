@@ -6,4 +6,4 @@ export type Account={id:string;beneficiary:Beneficiary;type:"bank"|"ewallet";ins
 export type Summary={balances:{beneficiary:Beneficiary;availableCentavos:number;canWithdraw:boolean}[];transferFeeCentavos:number;enabled:boolean;disabledReason?:string};
 export type Payout={id:string;beneficiary:Beneficiary;clientOpId:string;referenceNumber:string;provider:string;amountCentavos:number;transferFeeCentavos:number;receiveCentavos:number;status:"pending"|"succeeded"|"failed";failureCode?:string;createdAt:string;lastFour:string;institutionName:string};
 export type Prepared=Challenge&{amountCentavos:number;transferFeeCentavos:number;receiveCentavos:number;provider:string;account:Account;clientOpId:string};
-export type InstitutionCodes=Record<"instapay"|"pesonet",{provider_code?:string}[]>;
+export type Institution={bic:string;name:string;type:"bank"|"ewallet"|"unknown";rails:("instapay"|"pesonet")[];accountFormat:"ph_mobile_local"|"maya_bank_12"|"bank_digits"|"unsupported";selectable:boolean};
