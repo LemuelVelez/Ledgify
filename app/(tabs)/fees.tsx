@@ -8,14 +8,13 @@ import {
   PROJECT_OPTIONS,
   RECORD_STATUS_OPTIONS,
 } from "@/constants/ledger";
-import { useLedger } from "@/providers/LedgerProvider";
+import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
 import { Fee } from "@/types/ledger";
 import { formatCurrency, getLabel } from "@/utils/ledger";
 
 export default function FeesScreen() {
   const { activeInstitutionId, currentUser, fees, createFee, updateFee, deleteFee } = useLedger();
-  const records = fees.filter((fee) => fee.institutionId === activeInstitutionId);
-  const canManageFees = ["superadmin", "admin"].includes(currentUser.role);
+  const records = fees.filter((fee) => fee.institutionId === activeInstitutionId && (currentUser.role !== "payer" || (fee.status === "active" && (fee.program === "All Levels" || fee.program === currentUser.program))));
 
   const fields: FieldConfig<Fee>[] = [
     { key: "category", label: "Fee category", type: "dropdown", options: FEE_CATEGORY_OPTIONS, required: true },
@@ -44,16 +43,16 @@ export default function FeesScreen() {
       <CrudScreen
         addLabel="Add fee"
         emptyText="No fee records yet."
-        readOnlyText="This role can review fee records but cannot change them."
+        readOnlyText="Ledger records are not connected to the server in this phase. No local financial changes are permitted."
         fields={fields}
         records={records}
         makeInitial={makeInitialFee}
         onCreate={(fee) => createFee({ ...fee, institutionId: activeInstitutionId })}
         onUpdate={updateFee}
         onDelete={deleteFee}
-        canCreate={canManageFees}
-        canUpdate={canManageFees}
-        canDelete={canManageFees}
+        canCreate={false}
+        canUpdate={false}
+        canDelete={false}
         renderTitle={(fee) => fee.name}
         renderSubtitle={(fee) => `${getLabel(FEE_CATEGORY_OPTIONS, fee.category)} • ${fee.program}`}
         renderMeta={(fee) => `${formatCurrency(fee.amount)} • Due every ${fee.dueDay}`}

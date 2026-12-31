@@ -12,30 +12,9 @@ import {
   TUTORIAL_COURSES,
 } from "@/constants/ledger";
 import { colors, radius, spacing } from "@/constants/theme";
-import { useLedger } from "@/providers/LedgerProvider";
+import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
 import { Payment } from "@/types/ledger";
 import { formatCurrency, getCollectionTotal, getLabel, getPaymentStatusCount } from "@/utils/ledger";
-
-export function SuperadminDashboardScreen() {
-  const dashboard = useDashboardData();
-
-  return (
-    <DashboardFrame title="Superadmin Dashboard" subtitle="Full access to Ledgify fee management">
-      <InstitutionCard />
-      <View style={styles.statsGrid}>
-        <StatCard label="Collected" value={formatCurrency(dashboard.collectedTotal)} icon="cash-outline" />
-        <StatCard label="Partial" value={formatCurrency(dashboard.partialTotal)} icon="time-outline" />
-        <StatCard label="Users" value={String(dashboard.users.length)} icon="people-outline" />
-        <StatCard label="Active fees" value={String(dashboard.activeFees.length)} icon="wallet-outline" />
-      </View>
-      <View style={styles.infoGrid}>
-        <RoleOverviewCard />
-        <AcademicProgramsCard />
-      </View>
-      <RecentPaymentsCard payments={dashboard.recentPayments} />
-    </DashboardFrame>
-  );
-}
 
 export function AdminDashboardScreen() {
   const dashboard = useDashboardData();
@@ -44,12 +23,16 @@ export function AdminDashboardScreen() {
     <DashboardFrame title="Admin Dashboard" subtitle="Manage school fee setup and daily records">
       <InstitutionCard />
       <View style={styles.statsGrid}>
+        <StatCard label="Collected" value={formatCurrency(dashboard.collectedTotal)} icon="cash-outline" />
+        <StatCard label="Partial" value={formatCurrency(dashboard.partialTotal)} icon="time-outline" />
         <StatCard label="Active fees" value={String(dashboard.activeFees.length)} icon="wallet-outline" />
         <StatCard label="Paid records" value={String(dashboard.paidCount)} icon="checkmark-circle-outline" />
         <StatCard label="Payers" value={String(dashboard.payerOptions.length)} icon="person-outline" />
         <StatCard label="Collectors" value={String(dashboard.collectorOptions.length)} icon="people-outline" />
       </View>
       <View style={styles.infoGrid}>
+        <RoleOverviewCard />
+        <AcademicProgramsCard />
         <TutorialCard />
         <EnrollmentCard />
       </View>

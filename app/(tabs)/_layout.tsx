@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { colors, radius, spacing } from "@/constants/theme";
@@ -22,10 +22,9 @@ const tabs: Record<TabRoute, { title: string; icon: TabIconName; focusedIcon: Ta
 };
 
 const roleTabs: Record<Role, TabRoute[]> = {
-  superadmin: ["dashboard", "fees", "payments", "members"],
   admin: ["dashboard", "fees", "payments", "members"],
-  bursar: ["dashboard", "payments"],
-  payer: ["dashboard", "payments"],
+  bursar: ["dashboard", "fees", "payments", "members"],
+  payer: ["dashboard", "fees", "payments", "members"],
 };
 
 function FloatingTabBar({ state, navigation, availableTabs }: FloatingTabBarProps) {
@@ -77,7 +76,8 @@ function FloatingTabBar({ state, navigation, availableTabs }: FloatingTabBarProp
 }
 
 export default function TabLayout() {
-  const { currentUser } = useLedger();
+  const { currentUser, isAuthenticated } = useLedger();
+  if (!isAuthenticated || !currentUser) return <Redirect href="/auth" />;
   const availableTabs = roleTabs[currentUser.role];
 
   const isTabAvailable = (routeName: string) => availableTabs.includes(routeName as TabRoute);

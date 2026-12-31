@@ -8,10 +8,5 @@ CREATE TABLE payments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payer_id u
 CREATE TABLE audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL REFERENCES institutions(id), actor_id uuid REFERENCES users(id), action text NOT NULL, entity_id uuid, created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, payload jsonb NOT NULL, status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','succeeded','failed')), attempts integer NOT NULL DEFAULT 0, run_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX jobs_ready ON jobs(run_at) WHERE status='pending';
-INSERT INTO institutions(id,name,campus) VALUES ('00000000-0000-4000-8000-000000000001','JEWELS CHRISTIAN BAPTIST SCHOOL INC','7114, Poblacion East, Salug, Zamboanga del Norte');
-INSERT INTO fees(institution_id,category,name,program,project_name,amount_centavos,due_day) VALUES
-('00000000-0000-4000-8000-000000000001','registration','Enrollment Registration Fee','All Levels','Academic Year 2025-2026 Enrollment',50000,28),
-('00000000-0000-4000-8000-000000000001','monthly','Monthly School Fee','All Levels','General School Ledger',75000,5),
-('00000000-0000-4000-8000-000000000001','project','Summer Tutorial Fee','All Levels','Summer Tutorial 2025',120000,28);
 -- +goose Down
 DROP TABLE jobs,audit_logs,payments,fees,sessions,users,institutions;

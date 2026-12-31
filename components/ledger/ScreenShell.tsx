@@ -1,12 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ROLE_OPTIONS } from "@/constants/ledger";
 import { colors, radius, spacing } from "@/constants/theme";
-import { useLedger } from "@/providers/LedgerProvider";
+import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
 import { Role } from "@/types/ledger";
 import { getLabel } from "@/utils/ledger";
 
@@ -20,9 +20,10 @@ type ScreenShellProps = {
 export function ScreenShell({ title, subtitle, currentRole, children }: ScreenShellProps) {
   const { currentUser, signOut } = useLedger();
 
-  const handleSignOut = () => {
-    signOut();
-    router.replace("../auth");
+  const [signOutError, setSignOutError] = useState("");
+  const handleSignOut = async () => {
+    try { await signOut(); router.replace("/auth"); }
+    catch (e) { setSignOutError(e instanceof Error ? e.message : "Sign-out failed."); }
   };
 
   return (
@@ -48,6 +49,7 @@ export function ScreenShell({ title, subtitle, currentRole, children }: ScreenSh
             </Pressable>
           </View>
         </View>
+        {signOutError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{signOutError}</Text> : null}
         <View style={styles.body}>{children}</View>
       </View>
     </SafeAreaView>

@@ -1,7 +1,8 @@
 import { CrudScreen, FieldConfig } from "@/components/ledger/CrudScreen";
 import { ScreenShell } from "@/components/ledger/ScreenShell";
 import { MONTH_OPTIONS, PAYMENT_METHOD_OPTIONS, PAYMENT_STATUS_OPTIONS } from "@/constants/ledger";
-import { useLedger } from "@/providers/LedgerProvider";
+import { allows } from "@/constants/permissions";
+import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
 import { Payment } from "@/types/ledger";
 import { formatCurrency, getLabel } from "@/utils/ledger";
 
@@ -19,8 +20,7 @@ export default function PaymentsScreen() {
     collectorOptions,
   } = useLedger();
   const isPayer = currentUser.role === "payer";
-  const canManagePayments = ["superadmin", "admin", "bursar"].includes(currentUser.role);
-  const canCreatePayment = canManagePayments || isPayer;
+  const canManagePayments = allows(currentUser.role, "payments.cash");
   const records = isPayer ? payments.filter((payment) => payment.payerId === currentUser.id) : payments;
 
   const allFields: FieldConfig<Payment>[] = [
@@ -49,10 +49,11 @@ export default function PaymentsScreen() {
   });
 
   const createPaymentRecord = (payment: Payment) => {
+    if (!canManagePayments) return;
     createPayment({
       ...payment,
       payerId: isPayer ? currentUser.id : payment.payerId,
-      status: isPayer ? "paid" : payment.status,
+      status: payment.status,
       collectedById: isPayer ? collectorOptions[0]?.value ?? currentUser.id : payment.collectedById,
     });
   };
@@ -62,16 +63,16 @@ export default function PaymentsScreen() {
       <CrudScreen
         addLabel={isPayer ? "Pay fee" : "Add payment"}
         emptyText="No payment records yet."
-        readOnlyText="This role can only review assigned payment records."
+        readOnlyText="Ledger records are not connected to the server in this phase. No local financial changes are permitted."
         fields={fields}
         records={records}
         makeInitial={makeInitialPayment}
         onCreate={createPaymentRecord}
         onUpdate={updatePayment}
         onDelete={deletePayment}
-        canCreate={canCreatePayment}
-        canUpdate={canManagePayments}
-        canDelete={canManagePayments}
+        canCreate={false}
+        canUpdate={false}
+        canDelete={false}
         renderTitle={(payment) => getLabel(payerOptions, payment.payerId)}
         renderSubtitle={(payment) => `${getLabel(feeOptions, payment.feeId)} • ${payment.month}`}
         renderMeta={(payment) =>

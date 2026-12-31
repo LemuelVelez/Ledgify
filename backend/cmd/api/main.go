@@ -1,4 +1,38 @@
 package main
-import("context";"database/sql";"errors";"log/slog";"net/http";"os";"os/signal";"syscall";"time";"ledgify/backend/internal/auth";"ledgify/backend/internal/config";"ledgify/backend/internal/httpapi";"ledgify/backend/migrations";"github.com/jackc/pgx/v5/pgxpool";_ "github.com/jackc/pgx/v5/stdlib";"github.com/pressly/goose/v3")
-func main(){if e:=run();e!=nil{slog.Error("startup or server failure","reason",e.Error());os.Exit(1)}}
-func run()error{c,e:=config.Load();if e!=nil{return e};ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop();db,e:=sql.Open("pgx",c.DatabaseURL);if e!=nil{return errors.New("DATABASE_URL connection failed")};defer db.Close();goose.SetBaseFS(migrations.FS);if e=goose.SetDialect("postgres");e!=nil{return e};if e=goose.UpContext(ctx,db,".");e!=nil{return errors.New("database migration failed")};pool,e:=pgxpool.New(ctx,c.DatabaseURL);if e!=nil{return errors.New("database connection failed")};defer pool.Close();go func(){ticker:=time.NewTicker(5*time.Minute);defer ticker.Stop();for{select{case <-ctx.Done():return;case <-ticker.C:_,_=pool.Exec(ctx,"DELETE FROM auth_rate_limits WHERE expires_at<now()-interval '1 hour'")}}}();s:=auth.Service{DB:pool,Config:c};if e=s.Bootstrap(ctx);e!=nil{return errors.New("admin bootstrap failed")};server:=&http.Server{Addr:":"+c.Port,Handler:httpapi.Router(s),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16384};done:=make(chan error,1);go func(){done<-server.ListenAndServe()}();select{case e=<-done:if errors.Is(e,http.ErrServerClosed){return nil};return errors.New("HTTP server failed");case <-ctx.Done():shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();return server.Shutdown(shutdown)}}
+
+import (
+ "context"
+ "errors"
+ "log/slog"
+ "net/http"
+ "time"
+
+ "ledgify/backend/internal/auth"
+ "ledgify/backend/internal/config"
+ "ledgify/backend/internal/console"
+ "ledgify/backend/internal/httpapi"
+ "ledgify/backend/internal/store"
+)
+
+func main(){console.Main(run)}
+func run(ctx context.Context)error{
+ var c config.Config
+ if err:=console.Step("⚙️  Loading configuration",func()error{var e error;c,e=config.Load();return e});err!=nil{return err}
+ pool,err:=store.Connect(ctx,c.DatabaseURL);if err!=nil{return err};defer pool.Close()
+ unlock,err:=store.SchemaLock(ctx,pool);if err!=nil{return errors.New("could not acquire schema lock")}
+ err=console.Step("🔍 Checking that migrations are up to date",func()error{return store.RequireCurrent(ctx,pool)})
+ unlock();if err!=nil{return err}
+ var adminExists bool
+ if err=pool.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM users WHERE role='admin' AND status='active' AND deleted_at IS NULL)").Scan(&adminExists);err!=nil{return errors.New("could not check administrator setup")}
+ if !adminExists{return errors.New("Run \"go run ./seeder\" first")}
+ workerCtx,cancelWorker:=context.WithCancel(ctx);defer cancelWorker()
+ go func(){ticker:=time.NewTicker(5*time.Minute);defer ticker.Stop();for{select{case <-workerCtx.Done():return;case <-ticker.C:
+  if _,e:=pool.Exec(workerCtx,"DELETE FROM auth_rate_limits WHERE expires_at<now()-interval '1 hour'");e!=nil&&workerCtx.Err()==nil{slog.Warn("auth rate limit cleanup failed")}
+ }}}()
+ s:=auth.Service{DB:pool,Config:c}
+ server:=&http.Server{Addr:":"+c.Port,Handler:httpapi.Router(s),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16384}
+ done:=make(chan error,1);slog.Info("API listening","port",c.Port)
+ go func(){done<-server.ListenAndServe()}()
+ select{case err=<-done:if errors.Is(err,http.ErrServerClosed){return nil};return errors.New("HTTP server failed")
+ case <-ctx.Done():shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();return server.Shutdown(shutdown)}
+}

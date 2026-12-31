@@ -18,7 +18,7 @@ func (s Service) AllowAttempt(ctx context.Context, keys ...string) (bool,error) 
 		err=tx.QueryRow(ctx,`INSERT INTO auth_rate_limits(key_hash,attempts,expires_at) VALUES($1,1,now()+interval '1 minute')
 			ON CONFLICT(key_hash) DO UPDATE SET attempts=CASE WHEN auth_rate_limits.expires_at<=now() THEN 1 ELSE least(auth_rate_limits.attempts+1,6) END,
 			expires_at=CASE WHEN auth_rate_limits.expires_at<=now() THEN now()+interval '1 minute' ELSE auth_rate_limits.expires_at END RETURNING attempts`,hash).Scan(&count)
-		if err!=nil{return false,err};if count>5{allowed=false;break}
+		if err!=nil{return false,err};if count>5{allowed=false}
 	}
 	if err=tx.Commit(ctx);err!=nil{return false,err};return allowed,nil
 }

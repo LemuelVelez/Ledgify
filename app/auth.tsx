@@ -15,43 +15,37 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, radius, spacing } from "@/constants/theme";
 import { useLedger } from "@/providers/LedgerProvider";
-import { User } from "@/types/ledger";
 
 export default function AuthScreen() {
-  const { isAuthenticated, signIn, users } = useLedger();
+  const { isAuthenticated, signIn, mustChangePassword, changePassword } = useLedger();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [secureEntry, setSecureEntry] = useState(true);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
 
   if (isAuthenticated) {
     return <Redirect href="/dashboard" />;
   }
 
-  const activeUsers = users.filter((user) => user.status === "active");
-
-  const submitLogin = () => {
-    const didSignIn = signIn(email, password);
-
-    if (!didSignIn) {
-      setError("Enter an active account email and password.");
-      return;
-    }
-
+  const submitLogin = async () => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    router.replace("/dashboard");
-  };
-
-  const signInWithAccount = (user: User) => {
-    const didSignIn = signIn(user.email, "test-account");
-
-    if (!didSignIn) {
-      setError("This account is not available for sign in.");
-      return;
+    try {
+      if (mustChangePassword) {
+        await changePassword(password, newPassword);
+        setPassword("");
+        setNewPassword("");
+      } else {
+        await signIn(email, password);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to sign in.");
+    } finally {
+      setBusy(false);
     }
-
-    setError("");
-    router.replace("/dashboard");
   };
 
   return (
@@ -70,11 +64,11 @@ export default function AuthScreen() {
 
             <View style={styles.authHeader}>
               <Text style={styles.eyebrow}>Authentication</Text>
-              <Text style={styles.authTitle}>Sign in to Ledgify</Text>
+              <Text style={styles.authTitle}>{mustChangePassword ? "Change temporary password" : "Sign in to Ledgify"}</Text>
               <Text style={styles.authSubtitle}>Use an active school account to open the correct workspace.</Text>
             </View>
 
-            <View style={styles.fieldWrap}>
+            {!mustChangePassword && <View style={styles.fieldWrap}>
               <Text style={styles.fieldLabel}>Email</Text>
               <TextInput
                 autoCapitalize="none"
@@ -88,10 +82,10 @@ export default function AuthScreen() {
                   setError("");
                 }}
               />
-            </View>
+            </View>}
 
             <View style={styles.fieldWrap}>
-              <Text style={styles.fieldLabel}>Password</Text>
+              <Text style={styles.fieldLabel}>{mustChangePassword ? "Current password" : "Password"}</Text>
               <View style={styles.passwordField}>
                 <TextInput
                   placeholder="Enter password"
@@ -110,30 +104,18 @@ export default function AuthScreen() {
               </View>
             </View>
 
+            {mustChangePassword && <View style={styles.fieldWrap}>
+              <Text style={styles.fieldLabel}>New password (at least 12 characters)</Text>
+              <TextInput secureTextEntry autoCapitalize="none" value={newPassword} onChangeText={setNewPassword} style={styles.input} autoComplete="new-password" />
+            </View>}
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
-            <Pressable style={styles.primaryButton} onPress={submitLogin}>
-              <Text style={styles.primaryButtonText}>Sign in</Text>
+            <Pressable style={styles.primaryButton} onPress={submitLogin} disabled={busy}>
+              <Text style={styles.primaryButtonText}>{busy ? "Please wait…" : mustChangePassword ? "Change password" : "Sign in"}</Text>
               <Ionicons name="arrow-forward" size={19} color={colors.white} />
             </Pressable>
           </View>
 
-          <View style={styles.accountSection}>
-            <Text style={styles.accountTitle}>Available accounts</Text>
-            <View style={styles.accountGrid}>
-              {activeUsers.map((user) => (
-                <Pressable key={user.id} style={styles.accountCard} onPress={() => signInWithAccount(user)}>
-                  <View style={styles.accountIcon}>
-                    <Ionicons name="person-outline" size={17} color={colors.primary} />
-                  </View>
-                  <View style={styles.accountTextWrap}>
-                    <Text style={styles.accountName}>{user.name}</Text>
-                    <Text style={styles.accountEmail}>{user.email}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

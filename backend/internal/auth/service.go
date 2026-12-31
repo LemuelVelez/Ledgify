@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"ledgify/backend/internal/config"
-	"ledgify/backend/internal/cryptox"
 	"ledgify/backend/internal/rbac"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -47,26 +46,6 @@ func scan(row pgx.Row) (User, error) {
 	var u User
 	err := row.Scan(&u.ID,&u.InstitutionID,&u.Name,&u.Email,&u.Role,&u.Program,&u.YearLevel,&u.Status,&u.MustChangePassword)
 	return u, err
-}
-
-func (s Service) Bootstrap(ctx context.Context) error {
-	tx, err := s.DB.Begin(ctx); if err != nil { return err }; defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx,"SELECT pg_advisory_xact_lock(883201)"); err != nil { return err }
-	var exists bool
-	if err = tx.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM users WHERE role='admin')").Scan(&exists); err != nil { return err }
-	if !exists {
-		hash, err := HashPassword(s.Config.AdminPassword); if err != nil { return err }
-		var id, institution string
-		err = tx.QueryRow(ctx,`INSERT INTO users(institution_id,name,email,role,password_hash,must_change_password)
-			SELECT id,'School Admin',$1,'admin',$2,true FROM institutions ORDER BY id LIMIT 1 RETURNING id::text,institution_id::text`,s.Config.AdminEmail,hash).Scan(&id,&institution)
-		if err != nil { return err }
-		if s.Config.AdminPhone != "" {
-			phone, err := cryptox.Seal(s.Config.DataKey,s.Config.AdminPhone,"users:"+id+":phone"); if err != nil { return err }
-			if _,err = tx.Exec(ctx,"UPDATE users SET phone=$2,phone_lookup=$3 WHERE id=$1",id,phone,cryptox.Lookup(s.Config.LookupKey,"phone",s.Config.AdminPhone)); err != nil { return err }
-		}
-		if _,err = tx.Exec(ctx,"INSERT INTO audit_logs(institution_id,actor_id,action,entity_id) VALUES($1,$2,'auth.bootstrap',$2)",institution,id); err != nil { return err }
-	}
-	return tx.Commit(ctx)
 }
 
 func (s Service) issue(ctx context.Context, tx pgx.Tx, u User, family string) (Tokens,error) {

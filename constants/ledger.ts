@@ -1,8 +1,7 @@
 import { SelectOption } from "@/components/ledger/DropdownField";
-import { Fee, Institution, Payment, User } from "@/types/ledger";
+import { Institution } from "@/types/ledger";
 
 export const ROLE_OPTIONS: SelectOption[] = [
-  { label: "Superadmin", value: "superadmin" },
   { label: "Admin", value: "admin" },
   { label: "Payer", value: "payer" },
   { label: "Bursar", value: "bursar" },
@@ -10,7 +9,7 @@ export const ROLE_OPTIONS: SelectOption[] = [
 
 export const INSTITUTIONS: Institution[] = [
   {
-    id: "inst-jewels",
+    id: "00000000-0000-4000-8000-000000000001",
     name: "JEWELS CHRISTIAN BAPTIST SCHOOL INC",
     campus: "7114, Poblacion East, Salug, Zamboanga del Norte",
   },
@@ -107,123 +106,3 @@ export const PAYMENT_METHOD_OPTIONS: SelectOption[] = [
 export const TUTORIAL_COURSES = ["Reading Comprehension & Writing", "Numeracy Skills", "Mathematics"];
 
 export const ENROLLMENT_AGE_REQUIREMENTS = ["Nursery: 3-4 years old", "Kinder 1: 4-5 years old", "Kinder 2: 5-6 years old"];
-
-export const SEED_USERS: User[] = [
-  {
-    id: "user-superadmin",
-    name: "JCBSI Superadmin",
-    email: "superadmin@jcbsi.ledgify.app",
-    role: "superadmin",
-    program: "All Levels",
-    yearLevel: "N/A",
-    status: "active",
-  },
-  {
-    id: "user-admin",
-    name: "School Admin",
-    email: "admin@jcbsi.ledgify.app",
-    role: "admin",
-    program: "All Levels",
-    yearLevel: "N/A",
-    status: "active",
-  },
-  {
-    id: "user-bursar",
-    name: "School Bursar",
-    email: "bursar@jcbsi.ledgify.app",
-    role: "bursar",
-    program: "All Levels",
-    yearLevel: "N/A",
-    status: "active",
-  },
-  {
-    id: "user-payer-1",
-    name: "Kinder 1 Payer",
-    email: "kinder1.payer@jcbsi.ledgify.app",
-    role: "payer",
-    program: "Kinder 1",
-    yearLevel: "4-5 years old",
-    status: "active",
-  },
-  {
-    id: "user-payer-2",
-    name: "Grade 3 Payer",
-    email: "grade3.payer@jcbsi.ledgify.app",
-    role: "payer",
-    program: "Grade 3",
-    yearLevel: "Kinder to Grade 6",
-    status: "active",
-  },
-];
-
-export const SEED_FEES: Fee[] = [
-  {
-    id: "fee-enrollment-registration",
-    institutionId: "inst-jewels",
-    category: "registration",
-    name: "Enrollment Registration Fee",
-    program: "All Levels",
-    projectName: "Academic Year 2025-2026 Enrollment",
-    amount: 500,
-    dueDay: "28",
-    status: "active",
-  },
-  {
-    id: "fee-monthly-school",
-    institutionId: "inst-jewels",
-    category: "monthly",
-    name: "Monthly School Fee",
-    program: "All Levels",
-    projectName: "General School Ledger",
-    amount: 750,
-    dueDay: "5",
-    status: "active",
-  },
-  {
-    id: "fee-summer-tutorial",
-    institutionId: "inst-jewels",
-    category: "project",
-    name: "Summer Tutorial Fee",
-    program: "Kinder to Grade 6",
-    projectName: "Summer Tutorial 2025",
-    amount: 1200,
-    dueDay: "28",
-    status: "active",
-  },
-];
-
-export const SEED_PAYMENTS: Payment[] = [
-  {
-    id: "pay-1",
-    payerId: "user-payer-1",
-    feeId: "fee-enrollment-registration",
-    month: "April",
-    amount: 500,
-    method: "cash",
-    status: "paid",
-    collectedById: "user-bursar",
-    referenceNo: "JCBSI-0001",
-  },
-  {
-    id: "pay-2",
-    payerId: "user-payer-1",
-    feeId: "fee-monthly-school",
-    month: "May",
-    amount: 375,
-    method: "e_wallet",
-    status: "partial",
-    collectedById: "user-bursar",
-    referenceNo: "JCBSI-0002",
-  },
-  {
-    id: "pay-3",
-    payerId: "user-payer-2",
-    feeId: "fee-summer-tutorial",
-    month: "April",
-    amount: 1200,
-    method: "e_wallet",
-    status: "paid",
-    collectedById: "user-bursar",
-    referenceNo: "JCBSI-0003",
-  },
-];

@@ -2,14 +2,14 @@ import { CrudScreen, FieldConfig } from "@/components/ledger/CrudScreen";
 import { RoleAccessNotice } from "@/components/ledger/RoleAccessNotice";
 import { ScreenShell } from "@/components/ledger/ScreenShell";
 import { PROGRAM_OPTIONS, RECORD_STATUS_OPTIONS, ROLE_OPTIONS, YEAR_LEVEL_OPTIONS } from "@/constants/ledger";
-import { useLedger } from "@/providers/LedgerProvider";
+import { allows } from "@/constants/permissions";
+import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
 import { User } from "@/types/ledger";
 import { getLabel } from "@/utils/ledger";
 
 export default function MembersScreen() {
   const { currentUser, users, createUser, updateUser, deleteUser } = useLedger();
-  const canViewMembers = ["superadmin", "admin"].includes(currentUser.role);
-  const canManageMembers = currentUser.role === "superadmin";
+  const canViewMembers = allows(currentUser.role, "members.read");
 
   const fields: FieldConfig<User>[] = [
     { key: "role", label: "Role", type: "dropdown", options: ROLE_OPTIONS, required: true },
@@ -31,21 +31,21 @@ export default function MembersScreen() {
   });
 
   return (
-    <ScreenShell title="Members" subtitle="Superadmin, admin, payer, and bursar records" currentRole={currentUser.role}>
+    <ScreenShell title="Members" subtitle="Admin, bursar, and payer records" currentRole={currentUser.role}>
       {canViewMembers ? (
         <CrudScreen
           addLabel="Add member"
           emptyText="No member records yet."
-          readOnlyText="Admins can review member records. Only superadmins can add, edit, or delete users."
+          readOnlyText="Ledger records are not connected to the server in this phase. No local financial changes are permitted."
           fields={fields}
-          records={users}
+          records={users.filter((user) => currentUser.role === "admin" || (currentUser.role === "bursar" ? user.role === "payer" : user.id === currentUser.id))}
           makeInitial={makeInitialUser}
           onCreate={createUser}
           onUpdate={updateUser}
           onDelete={deleteUser}
-          canCreate={canManageMembers}
-          canUpdate={canManageMembers}
-          canDelete={canManageMembers}
+          canCreate={false}
+          canUpdate={false}
+          canDelete={false}
           renderTitle={(user) => user.name || "New member"}
           renderSubtitle={(user) => `${getLabel(ROLE_OPTIONS, user.role)} • ${user.program}`}
           renderMeta={(user) => `${user.email} • ${getLabel(RECORD_STATUS_OPTIONS, user.status)}`}

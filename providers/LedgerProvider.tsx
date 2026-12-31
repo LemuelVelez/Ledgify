@@ -1,16 +1,19 @@
 import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from "react";
 
-import { SEED_FEES, SEED_PAYMENTS, SEED_USERS } from "@/constants/ledger";
+import { allows } from "@/constants/permissions";
+import * as auth from "@/lib/api/auth";
 import { Fee, Payment, User } from "@/types/ledger";
 import { createId } from "@/utils/ledger";
 
 type LedgerContextValue = {
   activeInstitutionId: string;
   setActiveInstitutionId: (institutionId: string) => void;
-  currentUser: User;
+  currentUser: User | null;
+  mustChangePassword: boolean;
+  changePassword: (oldPassword: string, newPassword: string) => Promise<void>;
   isAuthenticated: boolean;
-  signIn: (email: string, password: string) => boolean;
-  signOut: () => void;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
   users: User[];
   fees: Fee[];
   payments: Payment[];
@@ -35,37 +38,48 @@ type LedgerProviderProps = {
 };
 
 export function LedgerProvider({ children }: LedgerProviderProps) {
-  const [activeInstitutionId, setActiveInstitutionId] = useState("inst-jewels");
-  const [currentUserId, setCurrentUserId] = useState(SEED_USERS[0].id);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [users, setUsers] = useState(SEED_USERS);
-  const [fees, setFees] = useState(SEED_FEES);
-  const [payments, setPayments] = useState(SEED_PAYMENTS);
+  const [activeInstitutionId, setActiveInstitutionId] = useState("00000000-0000-4000-8000-000000000001");
+  const [session, setSession] = useState<auth.Session | null>(null);
+  const currentUser = session?.user ?? null;
+  const isAuthenticated = session !== null && !session.user.mustChangePassword;
+  const mustChangePassword = session?.user.mustChangePassword ?? false;
+  const [users, setUsers] = useState<User[]>([]);
+  const [fees, setFees] = useState<Fee[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
 
-  const currentUser = useMemo<User>(() => {
-    return users.find((user) => user.id === currentUserId) ?? users[0] ?? SEED_USERS[0];
-  }, [currentUserId, users]);
-
-  const signIn = useCallback(
-    (email: string, password: string) => {
-      const normalizedEmail = email.trim().toLowerCase();
-      const hasPassword = password.trim().length > 0;
-      const user = users.find((item) => item.email.toLowerCase() === normalizedEmail && item.status === "active");
-
-      if (!user || !hasPassword) {
-        return false;
-      }
-
-      setCurrentUserId(user.id);
-      setIsAuthenticated(true);
-      return true;
-    },
-    [users],
-  );
-
-  const signOut = useCallback(() => {
-    setIsAuthenticated(false);
+  const signIn = useCallback(async (email: string, password: string) => {
+    const next = await auth.login(email.trim().toLowerCase(), password);
+    setActiveInstitutionId(next.user.institutionId);
+    setUsers([next.user]);
+    setFees([]);
+    setPayments([]);
+    setSession(next);
   }, []);
+
+  const changePassword = useCallback(async (oldPassword: string, newPassword: string) => {
+    if (!session) throw new Error("Sign in required.");
+    const next = await auth.changePassword(session, oldPassword, newPassword);
+    setSession(next);
+    setUsers([next.user]);
+  }, [session]);
+
+  const signOut = useCallback(async () => {
+    if (!session) return;
+    // Revoke the server session before clearing the local identity. If the access
+    // token expired, refresh once and revoke the replacement session.
+    try {
+      await auth.logout(session);
+    } catch (error) {
+      if (!(error instanceof auth.ApiError) || error.status !== 401) throw error;
+      const renewed = await auth.refresh(session.refreshToken);
+      setSession(renewed);
+      await auth.logout(renewed);
+    }
+    setSession(null);
+    setUsers([]);
+    setFees([]);
+    setPayments([]);
+  }, [session]);
 
   const payerOptions = useMemo(() => {
     return users
@@ -75,7 +89,7 @@ export function LedgerProvider({ children }: LedgerProviderProps) {
 
   const collectorOptions = useMemo(() => {
     return users
-      .filter((user) => ["superadmin", "admin", "bursar"].includes(user.role) && user.status === "active")
+      .filter((user) => allows(user.role, "payments.cash") && user.status === "active")
       .map((user) => ({ label: `${user.name} (${user.role})`, value: user.id }));
   }, [users]);
 
@@ -91,6 +105,8 @@ export function LedgerProvider({ children }: LedgerProviderProps) {
       setActiveInstitutionId,
       currentUser,
       isAuthenticated,
+      mustChangePassword,
+      changePassword,
       signIn,
       signOut,
       users,
@@ -116,6 +132,8 @@ export function LedgerProvider({ children }: LedgerProviderProps) {
     feeOptions,
     fees,
     isAuthenticated,
+    mustChangePassword,
+    changePassword,
     payerOptions,
     payments,
     signIn,
@@ -134,6 +152,12 @@ export function useLedger() {
   }
 
   return context;
+}
+
+export function useAuthenticatedLedger() {
+  const ledger = useLedger();
+  if (!ledger.isAuthenticated || !ledger.currentUser) throw new Error("Authenticated workspace required");
+  return { ...ledger, currentUser: ledger.currentUser };
 }
 
 function prependRecord<T extends { id: string }>(records: T[], record: T) {

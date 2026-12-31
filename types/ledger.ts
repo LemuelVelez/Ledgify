@@ -1,4 +1,4 @@
-export type Role = "superadmin" | "admin" | "payer" | "bursar";
+export type Role = "admin" | "payer" | "bursar";
 
 export type RecordStatus = "active" | "inactive";
 

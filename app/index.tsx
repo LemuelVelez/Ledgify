@@ -30,7 +30,7 @@ const featureCards = [
 
 const quickStats = [
   { value: "2", label: "Payment methods" },
-  { value: "4", label: "Workspaces" },
+  { value: "3", label: "Workspaces" },
   { value: "1", label: "School ledger" },
 ];
 
