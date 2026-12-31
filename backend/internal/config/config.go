@@ -26,6 +26,12 @@ type Config struct {
  PayMongoLive, CommissionAppliesToCash bool
  PayMongoMethods []string
  CommissionBPS int
+ MySMSBaseURL, MySMSAPIKey, MySMSWebhookSecret, MySMSDeviceID string
+ MySMSSIMSlot *int
+ SMTPHost, SMTPUsername, SMTPPassword, SMTPFrom string
+ SMTPPort int
+ OTPKey []byte
+ OTPTTL time.Duration
 }
 
 func invalid(name string) error { return fmt.Errorf("invalid %s", name) }
@@ -110,5 +116,26 @@ func Load() (Config, error) {
  prefix:="sk_test_";if c.PayMongoLive{prefix="sk_live_"};if !strings.HasPrefix(c.PayMongoKey,prefix){return c,invalid("PAYMONGO_SECRET_KEY mode")}
  methods,e:=required("PAYMONGO_PAYMENT_METHODS");if e!=nil{return c,e};seen:=map[string]bool{};for _,m:=range strings.Split(methods,","){m=strings.TrimSpace(m);if m==""||seen[m]{return c,invalid("PAYMONGO_PAYMENT_METHODS")};seen[m]=true;c.PayMongoMethods=append(c.PayMongoMethods,m)}
  rate,e:=required("PLATFORM_COMMISSION_BPS");if e!=nil{return c,e};c.CommissionBPS,e=strconv.Atoi(rate);if e!=nil||c.CommissionBPS<0||c.CommissionBPS>10000{return c,invalid("PLATFORM_COMMISSION_BPS")}
+ if e=loadNotifications(&c);e!=nil{return c,e}
+ if e=loadOTP(&c);e!=nil{return c,e}
 	return c, nil
+}
+
+func loadNotifications(c *Config) error {
+ for _,p:=range []struct{name string;dst *string}{{"MYSMS_BASE_URL",&c.MySMSBaseURL},{"MYSMS_API_KEY",&c.MySMSAPIKey},{"MYSMS_WEBHOOK_SECRET",&c.MySMSWebhookSecret},{"SMTP_HOST",&c.SMTPHost},{"SMTP_USERNAME",&c.SMTPUsername},{"SMTP_PASSWORD",&c.SMTPPassword},{"SMTP_FROM",&c.SMTPFrom}} {
+  v,e:=required(p.name);if e!=nil{return e};*p.dst=v
+ }
+ u,e:=url.Parse(c.MySMSBaseURL);if e!=nil||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""||(u.Scheme!="https"&&(c.Environment=="production"||u.Scheme!="http")){return invalid("MYSMS_BASE_URL")}
+ if len(c.MySMSWebhookSecret)<20{return invalid("MYSMS_WEBHOOK_SECRET")}
+ c.MySMSDeviceID=strings.TrimSpace(os.Getenv("MYSMS_DEVICE_ID"));if len(c.MySMSDeviceID)>128{return invalid("MYSMS_DEVICE_ID")}
+ if v:=os.Getenv("MYSMS_SIM_SLOT");v!=""{slot,e:=strconv.Atoi(v);if e!=nil||slot<0||slot>255{return invalid("MYSMS_SIM_SLOT")};c.MySMSSIMSlot=&slot}
+ v,e:=required("SMTP_PORT");if e!=nil{return e};c.SMTPPort,e=strconv.Atoi(v);if e!=nil||c.SMTPPort<1||c.SMTPPort>65535{return invalid("SMTP_PORT")}
+ if strings.ContainsAny(c.SMTPHost,"/\\ \r\n\t")||strings.ContainsAny(c.SMTPFrom,"\r\n"){return invalid("SMTP_HOST or SMTP_FROM")}
+ if _,e=mail.ParseAddress(c.SMTPFrom);e!=nil{return invalid("SMTP_FROM")}
+ return nil
+}
+
+func loadOTP(c *Config)error{
+ v,e:=required("OTP_HMAC_KEY");if e!=nil{return e};c.OTPKey,e=base64.StdEncoding.DecodeString(v);if e!=nil||len(c.OTPKey)!=32||string(c.OTPKey)==string(c.DataKey)||string(c.OTPKey)==string(c.LookupKey){return invalid("OTP_HMAC_KEY (must be an independent 32-byte key)")}
+ v,e=required("OTP_TTL");if e!=nil{return e};c.OTPTTL,e=time.ParseDuration(v);if e!=nil||c.OTPTTL<time.Minute||c.OTPTTL>5*time.Minute{return invalid("OTP_TTL")};return nil
 }
