@@ -45,8 +45,8 @@ type ReminderResult struct{ SMSID string `json:"smsId"`; ScheduledAt time.Time `
 func(s Service) ManualReminder(ctx context.Context,u auth.User,session string,in ReminderInput)(ReminderResult,error){
  var result ReminderResult
  if e:=ledger.Permit(u,"sms.send");e!=nil{return result,e};if !ledger.ValidID(in.PayerID)||!ledger.ValidID(in.FeeID){return result,ledger.Bad("Invalid payer or fee")};if e:=in.Period.Validate();e!=nil{return result,e}
- tx,e:=s.Auth.DB.Begin(ctx);if e!=nil{return result,e};defer tx.Rollback(context.Background())
- if _,e=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR UPDATE`,u.InstitutionID);e!=nil{return result,e}
+ tx,e:=ledger.BeginTransaction(ctx,s.Auth.DB);if e!=nil{return result,e};defer tx.Rollback(context.Background())
+ if _,e=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR NO KEY UPDATE`,u.InstitutionID);e!=nil{return result,e}
  var allowed bool;e=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM users u JOIN sessions se ON se.user_id=u.id WHERE u.id=$1 AND u.institution_id=$2 AND u.role IN ('admin','bursar') AND u.status='active' AND u.deleted_at IS NULL AND NOT u.must_change_password AND se.id=$3 AND se.revoked_at IS NULL AND se.used_at IS NULL AND se.expires_at>now())`,u.ID,u.InstitutionID,session).Scan(&allowed);if e!=nil{return result,e};if !allowed{return result,ledger.Forbidden()}
  var phone []byte;var name string;var balance int64
  e=tx.QueryRow(ctx,`SELECT u.phone,f.name,(f.amount_centavos-COALESCE((SELECT sum(p.amount_centavos) FROM payments p WHERE p.payer_id=u.id AND p.fee_id=f.id AND p.period_year=$4 AND p.period_month=$5 AND p.status='posted'),0))::bigint FROM users u JOIN fees f ON f.institution_id=u.institution_id WHERE u.institution_id=$1 AND u.id=$2 AND f.id=$3 AND u.role='payer' AND u.status='active' AND u.deleted_at IS NULL AND u.sms_opt_in AND u.phone IS NOT NULL AND f.status='active' AND f.deleted_at IS NULL AND (f.program='All Levels' OR f.program=u.program)`,u.InstitutionID,in.PayerID,in.FeeID,in.Year,in.Month).Scan(&phone,&name,&balance)

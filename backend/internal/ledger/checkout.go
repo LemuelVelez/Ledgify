@@ -69,7 +69,7 @@ func(s Service) SettleCheckout(ctx context.Context,remote paymongo.Session,event
  var institution string
  e=tx.QueryRow(ctx,`SELECT u.institution_id::text FROM checkout_sessions c JOIN payments p ON p.id=c.payment_id JOIN users u ON u.id=p.payer_id WHERE c.reference_number=$1`,remote.Attributes.Reference).Scan(&institution)
  if errors.Is(e,pgx.ErrNoRows){return false,NotFound()};if e!=nil{return false,e}
- if _,e=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR UPDATE`,institution);e!=nil{return false,e}
+ if _,e=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR NO KEY UPDATE`,institution);e!=nil{return false,e}
  var cid,pid,status,paymentStatus,payer string;var providerID,oldProviderPayment *string;var amount int64;var bps int;var live bool
  e=tx.QueryRow(ctx,`SELECT c.id::text,p.id::text,c.status,p.status,p.payer_id::text,c.provider_session_id,c.provider_payment_id,p.amount_centavos,c.rate_bps,c.live_mode FROM checkout_sessions c JOIN payments p ON p.id=c.payment_id WHERE c.reference_number=$1 FOR UPDATE OF c,p`,remote.Attributes.Reference).Scan(&cid,&pid,&status,&paymentStatus,&payer,&providerID,&oldProviderPayment,&amount,&bps,&live);if e!=nil{return false,e}
  if live!=cfg.PayMongoLive||(providerID!=nil&&*providerID!=remote.ID){return false,Bad("Provider checkout does not match")}
@@ -90,7 +90,6 @@ func(s Service) SettleCheckout(ctx context.Context,remote paymongo.Session,event
  if _,e=tx.Exec(ctx,`UPDATE payments SET status='posted',recorded_at=now(),updated_at=now(),version=version+1 WHERE id=$1 AND status='pending'`,pid);e!=nil{return false,e}
  if e=recordCommission(ctx,tx,institution,pid,amount,amount-*a.Net,*a.Net,bps,false);e!=nil{return false,e}
  p,e:=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,institution,"payer",payer,pid));if e!=nil{return false,e}
- if e=AppendChange(ctx,tx,institution,"payment",pid,payer,p.Version,p);e!=nil{return false,e}
  if _,e=tx.Exec(ctx,`INSERT INTO audit_logs(institution_id,actor_id,action,entity_id) VALUES($1,NULL,'payment.paymongo_posted',$2)`,institution,pid);e!=nil{return false,e}
  var overpaid bool
  e=tx.QueryRow(ctx,`SELECT COALESCE(sum(p.amount_centavos),0)>f.amount_centavos FROM fees f JOIN payments p ON p.fee_id=f.id WHERE f.id=$1 AND p.payer_id=$2 AND p.period_year=$3 AND p.period_month=$4 AND p.status='posted' GROUP BY f.amount_centavos`,p.FeeID,payer,p.Year,p.Month).Scan(&overpaid);if e!=nil{return false,e}

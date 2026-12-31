@@ -27,14 +27,20 @@ func(s Service) Payments(ctx context.Context,u auth.User,page Page)([]Payment,er
 }
 func(s Service) Payment(ctx context.Context,u auth.User,id string)(Payment,error){if e:=Permit(u,"payments.read");e!=nil{return Payment{},e};if e:=requireID(id);e!=nil{return Payment{},e};p,e:=scanPayment(s.Auth.DB.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,u.InstitutionID,string(u.Role),u.ID,id));return p,Translate(e)}
 func(s Service) RecordCash(ctx context.Context,u auth.User,session string,in CashInput)(p Payment,err error){
+ return s.RecordCashWithID(ctx,u,session,"",time.Time{},in)
+}
+func(s Service) RecordCashWithID(ctx context.Context,u auth.User,session,entityID string,occurredAt time.Time,in CashInput)(p Payment,err error){
+ if entityID!=""{if err=requireID(entityID);err!=nil{return}}
+ if occurredAt.IsZero(){occurredAt=time.Now().UTC()}
+ if occurredAt.Year()<1900||occurredAt.After(time.Now().Add(5*time.Minute)){return p,Bad("Invalid cash payment occurrence time")}
  for _,id:=range []string{in.PayerID,in.FeeID,in.ClientOpID}{if err=requireID(id);err!=nil{return}};if err=in.Period.Validate();err!=nil{return};if !ValidAmount(in.AmountCentavos){return p,Bad("Invalid payment amount")}
  err=s.write(ctx,u,session,"payments.cash",func(tx pgx.Tx)error{
  existing,e:=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.client_op_id=$4`,u.InstitutionID,string(u.Role),u.ID,in.ClientOpID));if e==nil{
-  if existing.CollectedByID==nil||*existing.CollectedByID!=u.ID||existing.Method!="cash"||existing.PayerID!=in.PayerID||existing.FeeID!=in.FeeID||existing.Period!=in.Period||existing.AmountCentavos!=in.AmountCentavos{return Conflict("Idempotency key already used for another payment")};p=existing;return nil
+  if existing.CollectedByID==nil||*existing.CollectedByID!=u.ID||existing.Method!="cash"||existing.PayerID!=in.PayerID||existing.FeeID!=in.FeeID||existing.Period!=in.Period||existing.AmountCentavos!=in.AmountCentavos||(entityID!=""&&existing.ID!=entityID){return Conflict("Idempotency key already used for another payment")};p=existing;return nil
  };if !errors.Is(e,pgx.ErrNoRows){return e}
  var feeAmount int64
  e=tx.QueryRow(ctx,`SELECT f.amount_centavos FROM fees f JOIN users m ON m.id=$2 AND m.institution_id=f.institution_id WHERE f.id=$1 AND f.institution_id=$3 AND f.status='active' AND f.deleted_at IS NULL AND m.role='payer' AND m.status='active' AND m.deleted_at IS NULL AND (f.program='All Levels' OR f.program=m.program) FOR UPDATE OF f,m`,in.FeeID,in.PayerID,u.InstitutionID).Scan(&feeAmount);if e!=nil{return e}
- var id string;e=tx.QueryRow(ctx,`WITH generated AS (SELECT gen_random_uuid() AS id) INSERT INTO payments(id,payer_id,fee_id,period_year,period_month,amount_centavos,method,status,collected_by,reference_no,client_op_id) SELECT id,$1,$2,$3,$4,$5,'cash','posted',$6,'LDG-'||upper(replace(id::text,'-','')),$7 FROM generated RETURNING id::text`,in.PayerID,in.FeeID,in.Year,in.Month,in.AmountCentavos,u.ID,in.ClientOpID).Scan(&id);if e!=nil{return e}
+ var id string;e=tx.QueryRow(ctx,`WITH generated AS (SELECT COALESCE(NULLIF($8,'')::uuid,gen_random_uuid()) AS id) INSERT INTO payments(id,payer_id,fee_id,period_year,period_month,amount_centavos,method,status,collected_by,reference_no,client_op_id,recorded_at) SELECT id,$1,$2,$3,$4,$5,'cash','posted',$6,'LDG-'||upper(replace(id::text,'-','')),$7,$9 FROM generated RETURNING id::text`,in.PayerID,in.FeeID,in.Year,in.Month,in.AmountCentavos,u.ID,in.ClientOpID,entityID,occurredAt.UTC()).Scan(&id);if e!=nil{return e}
  if s.Auth.Config.CommissionAppliesToCash {if e=recordCommission(ctx,tx,u.InstitutionID,id,in.AmountCentavos,0,in.AmountCentavos,s.Auth.Config.CommissionBPS,true);e!=nil{return e}}
  p,e=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,u.InstitutionID,string(u.Role),u.ID,id));if e!=nil{return e}
  var total int64;e=tx.QueryRow(ctx,`SELECT COALESCE(sum(amount_centavos),0)::bigint FROM payments WHERE payer_id=$1 AND fee_id=$2 AND period_year=$3 AND period_month=$4 AND status='posted' AND deleted_at IS NULL`,in.PayerID,in.FeeID,in.Year,in.Month).Scan(&total);if e!=nil{return e}
@@ -52,6 +58,6 @@ func(s Service) VoidPayment(ctx context.Context,u auth.User,session,id,reason st
  p,e=scanPayment(tx.QueryRow(ctx,`SELECT `+paymentCols+paymentFrom+` AND p.id=$4`,u.InstitutionID,string(u.Role),u.ID,id));if e!=nil{return e};if e=paymentChanged(ctx,tx,u,p,"payment.voided");e!=nil{return e};return queuePaymentNotice(ctx,tx,p.ID,"payment_voided")});return
 }
 func paymentChanged(ctx context.Context,tx pgx.Tx,u auth.User,p Payment,action string)error{
- if e:=Audit(ctx,tx,u,action,p.ID);e!=nil{return e};p.Commission=nil;return AppendChange(ctx,tx,u.InstitutionID,"payment",p.ID,p.PayerID,p.Version,p)
+ return Audit(ctx,tx,u,action,p.ID)
 }
 func queuePaymentNotice(ctx context.Context,tx pgx.Tx,id,kind string)error{_,e:=tx.Exec(ctx,`INSERT INTO jobs(kind,payload) VALUES($1,jsonb_build_object('paymentId',$2::text))`,kind,id);return e}

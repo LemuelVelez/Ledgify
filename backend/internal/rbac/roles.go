@@ -30,6 +30,8 @@ var permissions = map[string][]Role{
 	"sms.read": {Admin, Bursar},
 	"sms.send": {Admin, Bursar},
 	"audit.read": {Admin},
+ "sync.pull": {Admin, Bursar, Payer},
+ "sync.push": {Admin, Bursar, Payer},
 }
 
 func Valid(role Role) bool { return role == Admin || role == Bursar || role == Payer }

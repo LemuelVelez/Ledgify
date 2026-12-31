@@ -100,6 +100,7 @@ func Router(s auth.Service)http.Handler {
 		r.Group(func(r chi.Router){
 			r.Use(authenticate(s))
 			ledgerRoutes(r,s)
+            syncRoutes(r,s)
             checkoutRoutes(r,s)
             smsRoutes(r,s)
             otpRoutes(r,s)

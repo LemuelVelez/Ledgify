@@ -39,10 +39,14 @@ func(s Service) Members(ctx context.Context,u auth.User,page Page)([]Member,erro
 func(s Service) Member(ctx context.Context,u auth.User,id string)(Member,error){if e:=Permit(u,"members.read");e!=nil{return Member{},e};if e:=requireID(id);e!=nil{return Member{},e};m,e:=s.scanMember(s.Auth.DB.QueryRow(ctx,`SELECT `+memberCols+` FROM users WHERE `+memberScope+` AND id=$4`,u.InstitutionID,string(u.Role),u.ID,id));return m,Translate(e)}
 func(s Service) phoneFields(id,phone string)([]byte,[]byte,error){if phone==""{return nil,nil,nil};b,e:=cryptox.Seal(s.Auth.Config.DataKey,phone,"users:"+id+":phone");if e!=nil{return nil,nil,e};return b,cryptox.Lookup(s.Auth.Config.LookupKey,"phone",phone),nil}
 func(s Service) CreateMember(ctx context.Context,u auth.User,session string,in MemberInput)(m Member,err error){
+ return s.CreateMemberWithID(ctx,u,session,"",in)
+}
+func(s Service) CreateMemberWithID(ctx context.Context,u auth.User,session,id string,in MemberInput)(m Member,err error){
+ if id!=""{if err=requireID(id);err!=nil{return}}
  if in.Status==""{in.Status="active"};if err=in.validate();err!=nil{return};if len(in.TemporaryPassword)<12||len(in.TemporaryPassword)>1024{return m,Bad("Temporary password must contain 12 to 1024 bytes")}
  if err=Permit(u,"members.write");err!=nil{return};hash,e:=auth.HashPassword(in.TemporaryPassword);if e!=nil{return m,e}
  err=s.write(ctx,u,session,"members.write",func(tx pgx.Tx)error{
- var id string;if e:=tx.QueryRow(ctx,`SELECT gen_random_uuid()::text`).Scan(&id);e!=nil{return e}
+ if id==""{if e:=tx.QueryRow(ctx,`SELECT gen_random_uuid()::text`).Scan(&id);e!=nil{return e}}
  encrypted,lookup,e:=s.phoneFields(id,in.Phone);if e!=nil{return e}
  m,e=s.scanMember(tx.QueryRow(ctx,`INSERT INTO users(id,institution_id,name,email,role,program,year_level,status,phone,phone_lookup,sms_opt_in,password_hash,must_change_password,phone_changed_at,email_changed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true,CASE WHEN $9::bytea IS NULL THEN NULL ELSE now() END,now()) RETURNING `+memberCols,id,u.InstitutionID,in.Name,in.Email,in.Role,in.Program,in.YearLevel,in.Status,encrypted,lookup,in.SMSOptIn,hash));if e!=nil{return e};return memberChanged(ctx,tx,u,m,"member.created")});return
 }
@@ -66,10 +70,7 @@ func(s Service) DeactivateMember(ctx context.Context,u auth.User,session,id stri
  m,e=s.scanMember(tx.QueryRow(ctx,`UPDATE users SET status='inactive',version=version+1,updated_at=now() WHERE id=$1 AND institution_id=$2 RETURNING `+memberCols,id,u.InstitutionID));if e!=nil{return e};if _,e=tx.Exec(ctx,`UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1`,id);e!=nil{return e};return memberChanged(ctx,tx,u,m,"member.deactivated")});return
 }
 func memberChanged(ctx context.Context,tx pgx.Tx,u auth.User,m Member,action string)error{
- if e:=Audit(ctx,tx,u,action,m.ID);e!=nil{return e}
- // Do not store decrypted phone numbers in the change log. Sync may fetch
- // current contact details through the role-scoped member repository.
- m.Phone="";payer:="";if m.Role==rbac.Payer{payer=m.ID};return AppendChange(ctx,tx,u.InstitutionID,"member",m.ID,payer,m.Version,m)
+ return Audit(ctx,tx,u,action,m.ID)
 }
 func(s Service) queueContactChange(ctx context.Context,tx pgx.Tx,old,new Member)error{
  var id string;if e:=tx.QueryRow(ctx,`SELECT gen_random_uuid()::text`).Scan(&id);e!=nil{return e}

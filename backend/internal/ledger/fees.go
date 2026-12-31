@@ -30,8 +30,12 @@ func(s Service) Fees(ctx context.Context,u auth.User,page Page)([]Fee,error){
 }
 func(s Service) Fee(ctx context.Context,u auth.User,id string)(Fee,error){if e:=Permit(u,"fees.read");e!=nil{return Fee{},e};if e:=requireID(id);e!=nil{return Fee{},e};f,e:=scanFee(s.Auth.DB.QueryRow(ctx,`SELECT `+feeCols+` FROM fees WHERE `+feeScope+` AND id=$4`,u.InstitutionID,string(u.Role),u.ID,id));return f,Translate(e)}
 func(s Service) CreateFee(ctx context.Context,u auth.User,session string,in FeeInput)(f Fee,err error){
+ return s.CreateFeeWithID(ctx,u,session,"",in)
+}
+func(s Service) CreateFeeWithID(ctx context.Context,u auth.User,session,id string,in FeeInput)(f Fee,err error){
+ if id!=""{if err=requireID(id);err!=nil{return}}
  if in.Status==""{in.Status="active"};if err=in.validate();err!=nil{return}
- err=s.write(ctx,u,session,"fees.write",func(tx pgx.Tx)error{var e error;f,e=scanFee(tx.QueryRow(ctx,`INSERT INTO fees(institution_id,category,name,program,project_name,amount_centavos,due_day,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+feeCols,u.InstitutionID,in.Category,in.Name,in.Program,in.ProjectName,in.AmountCentavos,in.DueDay,in.Status));if e!=nil{return e};return feeChanged(ctx,tx,u,f,"fee.created")});return
+ err=s.write(ctx,u,session,"fees.write",func(tx pgx.Tx)error{var e error;f,e=scanFee(tx.QueryRow(ctx,`INSERT INTO fees(id,institution_id,category,name,program,project_name,amount_centavos,due_day,status) VALUES(COALESCE(NULLIF($9,'')::uuid,gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+feeCols,u.InstitutionID,in.Category,in.Name,in.Program,in.ProjectName,in.AmountCentavos,in.DueDay,in.Status,id));if e!=nil{return e};return feeChanged(ctx,tx,u,f,"fee.created")});return
 }
 func(s Service) UpdateFee(ctx context.Context,u auth.User,session,id string,in FeeInput)(f Fee,err error){
  if err=requireID(id);err!=nil{return};if err=in.validate();err!=nil{return}
@@ -44,4 +48,4 @@ func(s Service) DeactivateFee(ctx context.Context,u auth.User,session,id string,
  old,e:=scanFee(tx.QueryRow(ctx,`SELECT `+feeCols+` FROM fees WHERE id=$1 AND institution_id=$2 AND deleted_at IS NULL FOR UPDATE`,id,u.InstitutionID));if e!=nil{return e};if e=expectVersion(version,old.Version);e!=nil{return e};if old.Status=="inactive"{f=old;return nil}
  f,e=scanFee(tx.QueryRow(ctx,`UPDATE fees SET status='inactive',version=version+1,updated_at=now() WHERE id=$1 AND institution_id=$2 RETURNING `+feeCols,id,u.InstitutionID));if e!=nil{return e};return feeChanged(ctx,tx,u,f,"fee.deactivated")});return
 }
-func feeChanged(ctx context.Context,tx pgx.Tx,u auth.User,f Fee,action string)error{if err:=Audit(ctx,tx,u,action,f.ID);err!=nil{return err};return AppendChange(ctx,tx,u.InstitutionID,"fee",f.ID,"",f.Version,f)}
+func feeChanged(ctx context.Context,tx pgx.Tx,u auth.User,f Fee,action string)error{return Audit(ctx,tx,u,action,f.ID)}

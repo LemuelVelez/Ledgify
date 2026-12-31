@@ -64,7 +64,7 @@ func validate(b Binding)error{
 func(s Service) LockActor(ctx context.Context,tx pgx.Tx,u auth.User,session string)(actor,error){
  var a actor;var encrypted []byte;var active bool
  if !ledger.ValidID(session)||!ledger.ValidID(u.ID)||!ledger.ValidID(u.InstitutionID)||u.MustChangePassword{return a,ledger.Forbidden()}
- if _,e:=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR UPDATE`,u.InstitutionID);e!=nil{return a,e}
+ if _,e:=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR NO KEY UPDATE`,u.InstitutionID);e!=nil{return a,e}
  e:=tx.QueryRow(ctx,`SELECT id::text,institution_id::text,email,phone,password_hash,role,phone_changed_at,email_changed_at,payout_blocked_until,payout_password_failures,payout_code_failures,status='active' AND deleted_at IS NULL AND NOT must_change_password AND EXISTS(SELECT 1 FROM sessions se WHERE se.id=$3 AND se.user_id=users.id AND se.revoked_at IS NULL AND se.used_at IS NULL AND se.expires_at>now()) FROM users WHERE id=$1 AND institution_id=$2 FOR UPDATE`,u.ID,u.InstitutionID,session).Scan(&a.ID,&a.Institution,&a.Email,&encrypted,&a.Password,&a.Role,&a.PhoneChanged,&a.EmailChanged,&a.Blocked,&a.PasswordFailures,&a.CodeFailures,&active)
  if errors.Is(e,pgx.ErrNoRows){return a,ledger.Forbidden()};if e!=nil{return a,e};if !active||a.Role!=u.Role||!rbac.Allows(a.Role,"payouts.write"){return a,ledger.Forbidden()}
  if a.Blocked!=nil&&time.Now().Before(*a.Blocked){return a,&ledger.Error{Status:429,Code:"payout_blocked",Message:"Financial confirmations are temporarily blocked. Try again after 30 minutes."}}

@@ -126,6 +126,7 @@ func (s Service) ChangePassword(ctx context.Context,u User,sessionID,old,newPass
 	var t Tokens
 	if len(newPassword)<12||len(newPassword)>1024||old==newPassword{return t,ErrPassword}
 	tx,err:=s.DB.Begin(ctx);if err!=nil{return t,err};defer tx.Rollback(ctx)
+	if _,err=tx.Exec(ctx,"SELECT id FROM institutions WHERE id=$1 FOR NO KEY UPDATE",u.InstitutionID);err!=nil{return t,err}
 	var stored string
 	err=tx.QueryRow(ctx,"SELECT password_hash FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR UPDATE",u.ID).Scan(&stored)
 	if errors.Is(err,pgx.ErrNoRows){return t,ErrCredentials};if err!=nil{return t,err}

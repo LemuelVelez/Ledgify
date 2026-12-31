@@ -13,6 +13,7 @@ import (
  "ledgify/backend/internal/rbac"
  "github.com/jackc/pgx/v5"
  "github.com/jackc/pgx/v5/pgconn"
+ "github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Service owns the ledger's transaction and authorization boundaries.
@@ -37,12 +38,22 @@ func Permit(u auth.User,permission string)error{if u.MustChangePassword||u.Statu
 // the lock, so a concurrently deactivated or demoted account cannot mutate data.
 func (s Service) write(ctx context.Context,u auth.User,session,permission string,fn func(pgx.Tx)error)error{
  if err:=Permit(u,permission);err!=nil{return err}
- tx,err:=s.Auth.DB.Begin(ctx);if err!=nil{return err};defer tx.Rollback(context.Background())
- if _,err=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR UPDATE`,u.InstitutionID);err!=nil{return err}
+ tx,err:=BeginTransaction(ctx,s.Auth.DB);if err!=nil{return err};defer tx.Rollback(context.Background())
+ if _,err=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR NO KEY UPDATE`,u.InstitutionID);err!=nil{return err}
  var role rbac.Role;var active bool
  err=tx.QueryRow(ctx,`SELECT role,status='active' AND deleted_at IS NULL AND NOT must_change_password AND EXISTS(SELECT 1 FROM sessions WHERE id=$3 AND user_id=users.id AND revoked_at IS NULL AND used_at IS NULL AND expires_at>now()) FROM users WHERE id=$1 AND institution_id=$2 FOR UPDATE`,u.ID,u.InstitutionID,session).Scan(&role,&active)
  if errors.Is(err,pgx.ErrNoRows){return Forbidden()};if err!=nil{return err};if !active||role!=u.Role||!rbac.Allows(role,permission){return Forbidden()}
  if err=fn(tx);err!=nil{return Translate(err)};return Translate(tx.Commit(ctx))
+}
+// A sync operation owns the outer transaction; regular writes use a savepoint
+// inside it. Committing the savepoint does not commit the operation.
+type transactionKey struct{}
+func BeginTransaction(ctx context.Context, db *pgxpool.Pool)(pgx.Tx,error){
+ if tx,ok:=ctx.Value(transactionKey{}).(pgx.Tx);ok{return tx.Begin(ctx)}
+ return db.Begin(ctx)
+}
+func(s Service) Operation(ctx context.Context,u auth.User,session string,fn func(context.Context,pgx.Tx)error)error{
+ return s.write(ctx,u,session,"sync.push",func(tx pgx.Tx)error{return fn(context.WithValue(ctx,transactionKey{},tx),tx)})
 }
 func Audit(ctx context.Context,tx pgx.Tx,u auth.User,action,id string)error{
  _,err:=tx.Exec(ctx,`INSERT INTO audit_logs(institution_id,actor_id,action,entity_id) VALUES($1,$2,$3,$4)`,u.InstitutionID,u.ID,action,id);return err
@@ -50,6 +61,8 @@ func Audit(ctx context.Context,tx pgx.Tx,u auth.User,action,id string)error{
 // All change-log writers must acquire this same transaction-scoped advisory lock
 // before allocating a cursor. Payloads must never contain passwords or secrets.
 func AppendChange(ctx context.Context,tx pgx.Tx,institution,entity,id,payer string,version int64,value any)error{
+ if _,err:=tx.Exec(ctx,`SELECT id FROM institutions WHERE id=$1 FOR KEY SHARE`,institution);err!=nil{return err}
+ if payer!=""{if _,err:=tx.Exec(ctx,`SELECT id FROM users WHERE id=$1 FOR KEY SHARE`,payer);err!=nil{return err}}
  if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`,institution);err!=nil{return err}
  payload,err:=json.Marshal(value);if err!=nil{return err}
  _,err=tx.Exec(ctx,`INSERT INTO change_log(institution_id,entity,entity_id,payer_id,version,action,payload) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5,'upsert',$6::jsonb)`,institution,entity,id,payer,version,string(payload));return err
@@ -63,4 +76,4 @@ func (p Period) Validate()error{if p.Year<1900||p.Year>9999||p.Month<1||p.Month>
 func ManilaPeriod()Period{n:=time.Now().In(time.FixedZone("Asia/Manila",8*3600));return Period{n.Year(),int(n.Month())}}
 type Page struct{ Limit,Offset int }
 func (p Page) Validate()error{if p.Limit<1||p.Limit>500||p.Offset<0||p.Offset>1000000{return Bad("Invalid pagination")};return nil}
-func expectVersion(want,actual int64)error{if want<1{return Bad("version is required")};if want!=actual{return Conflict(fmt.Sprintf("Record changed; current version is %d",actual))};return nil}
+func expectVersion(want,actual int64)error{if want<1{return Bad("version is required")};if want!=actual{return &Error{409,"version_conflict",fmt.Sprintf("Record changed; current version is %d",actual)}};return nil}
