@@ -16,7 +16,7 @@ From the repository root, copy the single environment template:
 cp .env.example .env
 ```
 
-Populate the root `.env` with real values. There is no `backend/.env`. Real environment variables override the file for the backend. The only client-visible variable is `EXPO_PUBLIC_API_URL`. Never add an API key, database password, OTP secret, signing secret, or other confidential value to any `EXPO_PUBLIC_*` variable or EAS environment. Do not commit the real `.env`.
+Populate the root `.env` with real values. There is no `backend/.env`. Real environment variables override the file for the backend. The only client-visible variable is `EXPO_PUBLIC_API_URL`. Never add an API key, database password, OTP secret, signing secret, or other confidential value to any `EXPO_PUBLIC_*` variable or EAS environment. Do not commit the real `.env`. Set `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and the MySMS credentials as backend runtime variables only, as described in section 4. The migrate and seed commands do not require these notification credentials.
 
 Generate independent random keys locally (run the second command separately for each of `DATA_ENCRYPTION_KEY`, `LOOKUP_HMAC_KEY`, and `OTP_HMAC_KEY`):
 
@@ -62,10 +62,11 @@ Keep the existing Expo, React, and React Native versions. Update the lockfile th
 ```bash
 npm install
 npx expo install expo-sqlite expo-secure-store expo-crypto expo-network expo-dev-client
+npx expo install expo-notifications
 npm install tweetnacl@1.0.3 @noble/hashes@1.8.0 base64-js@1.5.1
 ```
 
-Commit the updated `package-lock.json`. SQLCipher is enabled in `app.json`; it requires a native development or distribution build and is not supported by Expo Go. With the backend running and the development build installed:
+This revision leaves the lockfile unchanged because npm registry access was unavailable while preparing the patch. Run `npx expo install expo-notifications` before building, and commit the updated `package-lock.json`. The Android push dependency is `expo-notifications` (~0.32.17 for SDK 54); remote push requires a new native build and does not work in Expo Go. SQLCipher is enabled in `app.json`; it requires a native development or distribution build and is not supported by Expo Go. With the backend running and the development build installed:
 
 ```bash
 npx expo start --dev-client
@@ -113,7 +114,7 @@ References: [Hosted checkout quick start](https://docs.paymongo.com/docs/payment
 
 ## 4. MySMS and email
 
-MySMS is a separate service; its code and infrastructure are unchanged. Connect an authorized Android SMS device with an active SIM to that service. Set `MYSMS_BASE_URL` to its own HTTPS origin without a trailing slash, and `MYSMS_API_KEY` to the gateway credential. Optionally configure `MYSMS_DEVICE_ID` and the zero-based `MYSMS_SIM_SLOT`. These are backend runtime values only.
+MySMS is a separate service; its code and infrastructure are unchanged. Connect an authorized Android SMS device with an active SIM to that service. Set `MYSMS_BASE_URL` to `https://mysms.jrmsu-tc.tech` (or its own HTTPS origin without a trailing slash), and `MYSMS_API_KEY` to the gateway credential. Optionally configure `MYSMS_DEVICE_ID` and the zero-based `MYSMS_SIM_SLOT` (default example: `0`). These are backend runtime values only.
 
 In the MySMS dashboard, open Webhooks and create a subscription called Ledgify with the delivery URL:
 
@@ -123,13 +124,28 @@ https://ledgify.jrmsu-tc.tech/v1/webhooks/mysms
 
 Select `MESSAGE_SENT`, `MESSAGE_DELIVERED`, and `MESSAGE_FAILED`. Deselect `MESSAGE_RECEIVED`; Ledgify does not process incoming messages. The supplied MySMS source also supports `UNKNOWN_STATE` on its API, but its create-webhook dashboard does not expose that event. Where available through the authenticated subscription API, include `UNKNOWN_STATE` along with the three delivery events. See the deployed MySMS OpenAPI documentation for its webhook subscription endpoint and use the exact event names. Do not create two overlapping subscriptions for the same device. Choose the Ledgify SMS device or all authorized devices as appropriate, enable the subscription, and set a random signing secret of at least 20 characters. Put that same value in `MYSMS_WEBHOOK_SECRET`. Keep the server clock synchronized: delivery validation uses the signed `X-Textbee-Signature` timestamp. A send acceptance is not proof of delivery.
 
-Configure authenticated SMTP with TLS. Port 587 uses STARTTLS; port 465 uses implicit TLS. Use the real mail server hostname and a sender authorized by that server. OTPs are delivered to the account's saved email or phone, never to a destination supplied by a withdrawal request. Before requesting a code, both financial screens retrieve the server-eligible channels and masked destinations; recently changed contacts are excluded. Other reminders respect opt-in and Asia/Manila reminder hours. SMS failures do not reverse payments. The SMS provider necessarily receives the phone and message contents; SMS is not end-to-end encrypted.
+Enable 2-Step Verification on the sending Google account, then create a Google app password at https://myaccount.google.com/apppasswords. Set `GMAIL_USER` to the bare Gmail address and `GMAIL_APP_PASSWORD` to its 16-character app password (display whitespace is stripped). Gmail submission uses `smtp.gmail.com:587` with mandatory STARTTLS and TLS 1.2 or later, from `Ledgify <GMAIL_USER>`. Do not use the normal Google account password. OTPs are delivered to the account's saved email or phone, never to a destination supplied by a withdrawal request. Before requesting a code, both financial screens retrieve the server-eligible channels and masked destinations; recently changed contacts are excluded. Other reminders respect opt-in and Asia/Manila reminder hours. SMS failures do not reverse payments. The SMS provider necessarily receives the phone and message contents; SMS is not end-to-end encrypted.
+
+### Android push notifications (Firebase Cloud Messaging)
+
+1. Create or select a Firebase project and register the Android app with the exact package `com.lem07.Ledgify`. Download its `google-services.json` into the repository root. This Android client configuration must be available to EAS Build; it is not the service account key.
+2. Enable the Firebase Cloud Messaging API (HTTP v1) in the matching Google Cloud project. Create a service account with permission to send FCM messages (Firebase Cloud Messaging API Admin), and securely download its JSON key. Keep the private key outside the mobile project and never commit or upload it to EAS. The ignore rules cover `*firebase-adminsdk*.json` and `*service-account*.json` as additional safeguards.
+3. Set `FCM_PROJECT_ID` to the Firebase project ID. On Linux, encode the downloaded service account JSON into one line:
+
+```bash
+base64 -w 0 /path/to/service-account.json
+```
+
+   Put the output into `FCM_SERVICE_ACCOUNT_JSON` in the root `.env` or Coolify runtime environment. Raw one-line JSON is also accepted. The project ID must match the account JSON. Never put the key in mobile configuration or public environment variables.
+4. Apply migration 011 with `go run migrate` from the repository root (Coolify runs migrations on startup), then deploy the API and build/install a new Android binary. Sign in and grant Android notification permission. The app registers the native FCM token, not an Expo push token. iOS and web do not register or receive push notifications in this implementation.
+
+Payment receipts and voids, fee reminders, payout updates and financial-confirmation block alerts have an additional push channel. Automatic push reminders use the Asia/Manila 08:00–19:00 window and do not require SMS consent or a phone number. Manual reminders retain the SMS eligibility and rate limit. Push tokens are encrypted and tied to active login session families; logout removes that family's registrations. Push contains no OTP codes or payment amounts. Delivery to a device is not guaranteed; notification taps open only supported authenticated routes.
 
 ## 5. Expo/EAS deployment
 
 The existing EAS project ID and Android package are preserved. The iOS bundle identifier is set to `com.lem07.Ledgify` to match the existing Android identifier namespace; register it in the appropriate Apple Developer account if iOS is distributed. Browser checkout opens PayMongo in a separate tab from the authenticated checkout result screen. The browser return page directs the payer back to that original tab, which polls server-confirmed status. Closing the original tab loses the memory-only session; sign in again to view synchronized payments. The web origin must be explicitly included in `CORS_ALLOWED_ORIGINS`. The native configurations use the supplied school seal, SQLCipher, SecureStore and the `ledgify` deep-link scheme.
 
-The EAS development, preview and production profiles explicitly use `https://ledgify.jrmsu-tc.tech`. `.easignore` excludes the backend, Go command modules, root and nested `.env` files, and local credential files from the mobile build upload. Do not copy server variables into expo.dev. Review the associated EAS environments and remove any conflicting API URL or secret variables. The profiles require the appropriate account and platform credentials, supplied through EAS rather than source control.
+The EAS development, preview and production profiles explicitly use `https://ledgify.jrmsu-tc.tech`. `.easignore` excludes the backend, Go command modules, root and nested `.env` files, and local credential files from the mobile build upload. Do not copy server variables into expo.dev. Review the associated EAS environments and remove any conflicting API URL or secret variables. The profiles require the appropriate account and platform credentials, supplied through EAS rather than source control. Place the Firebase Android `google-services.json` in the root before building; it is referenced by `app.json` and must not be excluded from the EAS upload. Never include the Firebase service account JSON, Gmail app password or backend environment in the EAS build. Remote Android push requires a freshly built native development, preview or production app; Expo Go cannot receive it.
 
 From the repository root:
 
@@ -159,7 +175,7 @@ Private profile fields and payment notes are encrypted with a new random secretb
 
 ## 7. API overview
 
-All ledger, sync, payout and private-record endpoints require a bearer token and completed temporary password change. List endpoints support pagination. Balances and dashboard accept `periodYear` and `periodMonth`; omission selects the current Asia/Manila period. Amounts use integer centavos.
+All ledger, sync, payout, push and private-record endpoints require a bearer token and completed temporary password change. List endpoints support pagination. Balances and dashboard accept `periodYear` and `periodMonth`; omission selects the current Asia/Manila period. Amounts use integer centavos.
 
 | Area | Routes (under `/v1`, except health) |
 | --- | --- |
@@ -169,6 +185,7 @@ All ledger, sync, payout and private-record endpoints require a bearer token and
 | Checkout | `POST /checkouts`; `GET /checkouts/{id}`, `/pay/return`; `POST /webhooks/paymongo` |
 | Payout | `GET /payouts`, `/payouts/summary`, `/payout-institutions`; `GET/PUT /payout-accounts/{beneficiary}`; `POST /payout-accounts/{beneficiary}/approve`, `/payouts/prepare`, `/payouts/confirm`, `/payouts/{id}/reconcile`, `/webhooks/paymongo/transfers/{payoutId}` |
 | OTP and SMS | `GET /otp/channels`; `POST /otp/{challengeId}/resend`, `/sms/reminders`, `/webhooks/mysms`; `GET /sms` |
+| Push | `POST /push/tokens` — authenticated admin, bursar or payer; body `{"token":"...","platform":"android"}`; returns 204 |
 | Sync | `POST /sync/push`; `GET /sync/pull?cursor=` |
 | Encryption | `GET/PUT /keys/me`, `/encrypted-records/{type}/{id}`; `GET /keys/recipients`, `/encrypted-records/rotation` |
 

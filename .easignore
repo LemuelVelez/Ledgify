@@ -39,3 +39,6 @@ yarn-error.*
 /DELETE.sh
 /bin/
 /*.zip
+
+*firebase-adminsdk*.json
+*service-account*.json

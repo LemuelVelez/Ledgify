@@ -118,6 +118,7 @@ func (s Service) Logout(ctx context.Context,id string) error {
 	err=tx.QueryRow(ctx,"SELECT id::text,institution_id::text FROM users WHERE id=(SELECT user_id FROM sessions WHERE id=$1) FOR UPDATE",id).Scan(&user,&institution)
 	if errors.Is(err,pgx.ErrNoRows){return ErrCredentials};if err!=nil{return err}
 	if _,err=tx.Exec(ctx,"UPDATE sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE family_id=(SELECT family_id FROM sessions WHERE id=$1) AND user_id=$2",id,user);err!=nil{return err}
+	if _,err=tx.Exec(ctx,"DELETE FROM push_tokens WHERE user_id=$2 AND session_family_id=(SELECT family_id FROM sessions WHERE id=$1)",id,user);err!=nil{return err}
 	if _,err=tx.Exec(ctx,"INSERT INTO audit_logs(institution_id,actor_id,action) VALUES($1,$2,'auth.logout')",institution,user);err!=nil{return err}
 	return tx.Commit(ctx)
 }

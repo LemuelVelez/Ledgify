@@ -29,6 +29,7 @@ var permissions = map[string][]Role{
 	"payout_accounts.school.approve": {Admin},
 	"sms.read": {Admin, Bursar},
 	"sms.send": {Admin, Bursar},
+	"push.register": {Admin, Bursar, Payer},
 	"audit.read": {Admin},
  "sync.pull": {Admin, Bursar, Payer},
  "sync.push": {Admin, Bursar, Payer},

@@ -3,12 +3,14 @@ package jobs
 import (
  "context"
  "encoding/json"
+ "encoding/hex"
  "errors"
  "strings"
  "time"
 
  "ledgify/backend/internal/cryptox"
  "ledgify/backend/internal/mail"
+ "ledgify/backend/internal/push"
  "ledgify/backend/internal/sms"
  "github.com/jackc/pgx/v5"
 )
@@ -68,4 +70,26 @@ func(s Service) deliverEmail(ctx context.Context,j job)error{
  sendCtx:=ctx;cancelSend:=func(){};if p.ExpiresAt!=nil{sendCtx,cancelSend=context.WithDeadline(ctx,*p.ExpiresAt)};defer cancelSend()
  if e=mail.Send(sendCtx,s.Auth.Config,email,subject,body);e==nil{return s.complete(ctx,j,done())}
  next:=time.Now().Add(backoff(j.Attempts));if j.Attempts>=8||(p.ExpiresAt!=nil&&!next.Before(*p.ExpiresAt)){return s.complete(ctx,j,failed())};return s.complete(ctx,j,later(next))
+}
+
+func(s Service) deliverPush(ctx context.Context,j job)error{
+ var p struct{TokenID string `json:"tokenId"`;UserID string `json:"userId"`;Kind string `json:"kind"`;Route string `json:"route"`;EntityID string `json:"entityId"`;Title,Body []byte;ExpiresAt *time.Time `json:"expiresAt"`}
+ if json.Unmarshal(j.Payload,&p)!=nil||p.TokenID==""||p.UserID==""||j.Attempts>8||(p.ExpiresAt!=nil&&!time.Now().Before(*p.ExpiresAt)){return s.complete(ctx,j,failed())}
+ var encrypted,lookup []byte;var family string;var updated time.Time
+ e:=s.Auth.DB.QueryRow(ctx,`SELECT p.token_encrypted,p.token_lookup,p.session_family_id::text,p.updated_at FROM push_tokens p JOIN users u ON u.id=p.user_id WHERE p.id=$1 AND p.user_id=$2 AND u.status='active' AND u.deleted_at IS NULL AND NOT u.must_change_password AND EXISTS(SELECT 1 FROM sessions se WHERE se.user_id=p.user_id AND se.family_id=p.session_family_id AND se.revoked_at IS NULL AND se.used_at IS NULL AND se.expires_at>now())`,p.TokenID,p.UserID).Scan(&encrypted,&lookup,&family,&updated)
+ if errors.Is(e,pgx.ErrNoRows){return s.complete(ctx,j,failed())};if e!=nil{return e}
+ token,e:=cryptox.Open(s.Auth.Config.DataKey,encrypted,"push_tokens:"+hex.EncodeToString(lookup)+":token");if e!=nil{return s.complete(ctx,j,failed())}
+ title,e:=cryptox.Open(s.Auth.Config.DataKey,p.Title,"jobs:"+j.ID+":title");if e!=nil{return s.complete(ctx,j,failed())}
+ body,e:=cryptox.Open(s.Auth.Config.DataKey,p.Body,"jobs:"+j.ID+":body");if e!=nil{return s.complete(ctx,j,failed())}
+ ttl:=time.Hour;sendCtx:=ctx;cancelSend:=func(){};if p.ExpiresAt!=nil{ttl=time.Until(*p.ExpiresAt);if ttl<=0{return s.complete(ctx,j,failed())};sendCtx,cancelSend=context.WithDeadline(ctx,*p.ExpiresAt)};defer cancelSend()
+ e=push.Send(sendCtx,s.Auth.Config,token,title,body,map[string]string{"kind":p.Kind,"route":p.Route,"entityId":p.EntityID,"userId":p.UserID},ttl)
+ if e==nil{return s.complete(ctx,j,done())}
+ var delivery *push.DeliveryError;if !errors.As(e,&delivery){return e}
+ if delivery.InvalidToken{
+  tx,e:=s.Auth.DB.Begin(ctx);if e!=nil{return e};defer tx.Rollback(context.Background());if e=s.lockJob(ctx,tx,j);e!=nil{return e}
+  // Do not remove a token registered again or moved to a different session during delivery.
+  if _,e=tx.Exec(ctx,`DELETE FROM push_tokens WHERE id=$1 AND user_id=$2 AND session_family_id=$3 AND updated_at=$4`,p.TokenID,p.UserID,family,updated);e!=nil{return e};if e=finish(ctx,tx,j,failed());e!=nil{return e};return tx.Commit(ctx)
+ }
+ delay:=backoff(j.Attempts);if delivery.RetryAfter>delay{delay=delivery.RetryAfter};next:=time.Now().Add(delay)
+ if delivery.Retry&&j.Attempts<8&&(p.ExpiresAt==nil||next.Before(*p.ExpiresAt)){return s.complete(ctx,j,later(next))};return s.complete(ctx,j,failed())
 }

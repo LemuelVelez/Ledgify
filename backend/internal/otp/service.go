@@ -17,6 +17,7 @@ import (
  "ledgify/backend/internal/ledger"
  "ledgify/backend/internal/mail"
  "ledgify/backend/internal/rbac"
+ "ledgify/backend/internal/push"
  "ledgify/backend/internal/sms"
  "github.com/jackc/pgx/v5"
 )
@@ -77,7 +78,7 @@ func(a actor) channels(now time.Time)[]string{
 }
 type DeliveryChannel struct{Channel string `json:"channel"`;MaskedDestination string `json:"maskedDestination"`}
 func(s Service) available(a actor,now time.Time)[]string{
- out:=[]string{};for _,c:=range a.channels(now){if c=="sms"&&s.Auth.Config.MySMSBaseURL!=""&&s.Auth.Config.MySMSAPIKey!=""{out=append(out,c)};if c=="email"&&s.Auth.Config.SMTPHost!=""&&s.Auth.Config.SMTPFrom!=""&&s.Auth.Config.SMTPUsername!=""&&s.Auth.Config.SMTPPassword!=""{out=append(out,c)}};return out
+ out:=[]string{};for _,c:=range a.channels(now){if c=="sms"&&s.Auth.Config.MySMSBaseURL!=""&&s.Auth.Config.MySMSAPIKey!=""{out=append(out,c)};if c=="email"&&s.Auth.Config.GmailUser!=""&&s.Auth.Config.GmailAppPassword!=""{out=append(out,c)}};return out
 }
 func(s Service) Channels(ctx context.Context,u auth.User,session string)([]DeliveryChannel,error){
  tx,e:=s.Auth.DB.Begin(ctx);if e!=nil{return nil,e};defer tx.Rollback(context.Background())
@@ -112,7 +113,8 @@ func(s Service) block(ctx context.Context,tx pgx.Tx,a actor)error{
  if _,e:=tx.Exec(ctx,`UPDATE otp_challenges SET status='cancelled',action_payload=NULL WHERE user_id=$1 AND status='pending'`,a.ID);e!=nil{return e}
  text:="Ledgify: Financial confirmations are blocked for 30 minutes due to failed verification attempts. Contact the school if this was not you."
  if a.Phone!=""{if _,e:=sms.Queue(ctx,tx,s.Auth.Config,sms.Message{InstitutionID:a.Institution,UserID:a.ID,Kind:"security",Recipient:a.Phone,Body:text});e!=nil{return e}}
- return mail.Queue(ctx,tx,s.Auth.Config,a.Email,"Ledgify security alert",text,"",nil,50)
+ if e:=mail.Queue(ctx,tx,s.Auth.Config,a.Email,"Ledgify security alert",text,"",nil,50);e!=nil{return e}
+ return push.Queue(ctx,tx,s.Auth.Config,push.Message{UserID:a.ID,Kind:"security",Title:"Security alert",Body:"Financial confirmations are blocked for 30 minutes.",Route:"/more",Priority:50})
 }
 // Prepare verifies the password before queuing a challenge. Failed-password
 // counters must commit even when the request returns an authorization error.

@@ -2,6 +2,10 @@ package config
 
 import (
 	"encoding/base64"
+ "encoding/json"
+ "crypto/rsa"
+ "unicode"
+ "github.com/golang-jwt/jwt/v5"
 	"fmt"
 	"net"
 	"net/mail"
@@ -32,8 +36,9 @@ type Config struct {
  TransferFee int64
  MySMSBaseURL, MySMSAPIKey, MySMSWebhookSecret, MySMSDeviceID string
  MySMSSIMSlot *int
- SMTPHost, SMTPUsername, SMTPPassword, SMTPFrom string
- SMTPPort int
+ GmailUser, GmailAppPassword string
+ FCMProjectID, FCMClientEmail string
+ FCMPrivateKey *rsa.PrivateKey
  OTPKey []byte
  OTPTTL time.Duration
 }
@@ -139,22 +144,33 @@ func Load() (Config, error) {
  c.WalletAccountNumber=strings.TrimSpace(os.Getenv("PAYMONGO_WALLET_ACCOUNT_NUMBER"));if strings.Contains(c.WalletAccountNumber,"CHANGE_ME"){return c,invalid("PAYMONGO_WALLET_ACCOUNT_NUMBER")}
  fee,e:=required("PAYOUT_TRANSFER_FEE_CENTAVOS");if e!=nil{return c,e};c.TransferFee,e=strconv.ParseInt(fee,10,64);if e!=nil||c.TransferFee<0||c.TransferFee>=5000000{return c,invalid("PAYOUT_TRANSFER_FEE_CENTAVOS")}
  if e=loadNotifications(&c);e!=nil{return c,e}
+ if e=loadFCM(&c);e!=nil{return c,e}
  if e=loadOTP(&c);e!=nil{return c,e}
 	return c, nil
 }
 
 func loadNotifications(c *Config) error {
- for _,p:=range []struct{name string;dst *string}{{"MYSMS_BASE_URL",&c.MySMSBaseURL},{"MYSMS_API_KEY",&c.MySMSAPIKey},{"MYSMS_WEBHOOK_SECRET",&c.MySMSWebhookSecret},{"SMTP_HOST",&c.SMTPHost},{"SMTP_USERNAME",&c.SMTPUsername},{"SMTP_PASSWORD",&c.SMTPPassword},{"SMTP_FROM",&c.SMTPFrom}} {
+ for _,p:=range []struct{name string;dst *string}{{"MYSMS_BASE_URL",&c.MySMSBaseURL},{"MYSMS_API_KEY",&c.MySMSAPIKey},{"MYSMS_WEBHOOK_SECRET",&c.MySMSWebhookSecret},{"GMAIL_USER",&c.GmailUser},{"GMAIL_APP_PASSWORD",&c.GmailAppPassword}} {
   v,e:=required(p.name);if e!=nil{return e};*p.dst=v
  }
  u,e:=url.Parse(c.MySMSBaseURL);if e!=nil||u.Hostname()==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.Path!=""||(u.Scheme!="https"&&(c.Environment=="production"||u.Scheme!="http")){return invalid("MYSMS_BASE_URL")}
  if len(c.MySMSWebhookSecret)<20{return invalid("MYSMS_WEBHOOK_SECRET")}
  c.MySMSDeviceID=strings.TrimSpace(os.Getenv("MYSMS_DEVICE_ID"));if len(c.MySMSDeviceID)>128{return invalid("MYSMS_DEVICE_ID")}
- if v:=os.Getenv("MYSMS_SIM_SLOT");v!=""{slot,e:=strconv.Atoi(v);if e!=nil||slot<0||slot>255{return invalid("MYSMS_SIM_SLOT")};c.MySMSSIMSlot=&slot}
- v,e:=required("SMTP_PORT");if e!=nil{return e};c.SMTPPort,e=strconv.Atoi(v);if e!=nil||c.SMTPPort<1||c.SMTPPort>65535{return invalid("SMTP_PORT")}
- if strings.ContainsAny(c.SMTPHost,"/\\ \r\n\t")||strings.ContainsAny(c.SMTPFrom,"\r\n"){return invalid("SMTP_HOST or SMTP_FROM")}
- if _,e=mail.ParseAddress(c.SMTPFrom);e!=nil{return invalid("SMTP_FROM")}
+ if v:=strings.TrimSpace(os.Getenv("MYSMS_SIM_SLOT"));v!=""{slot,e:=strconv.Atoi(v);if e!=nil||slot<0||slot>255{return invalid("MYSMS_SIM_SLOT")};c.MySMSSIMSlot=&slot}
+ c.GmailUser=strings.TrimSpace(c.GmailUser)
+ address,e:=mail.ParseAddress(c.GmailUser);if e!=nil||address.Address!=c.GmailUser||strings.ContainsAny(c.GmailUser,"\r\n"){return invalid("GMAIL_USER")}
+ c.GmailAppPassword=strings.Map(func(r rune)rune{if unicode.IsSpace(r){return -1};return r},c.GmailAppPassword)
+ if len([]rune(c.GmailAppPassword))!=16{return invalid("GMAIL_APP_PASSWORD")}
  return nil
+}
+
+func loadFCM(c *Config)error{
+ project,e:=required("FCM_PROJECT_ID");if e!=nil{return e};c.FCMProjectID=strings.TrimSpace(project)
+ value,e:=required("FCM_SERVICE_ACCOUNT_JSON");if e!=nil{return e};value=strings.TrimSpace(value)
+ raw:=[]byte(value);if !strings.HasPrefix(value,"{"){raw,e=base64.StdEncoding.DecodeString(value);if e!=nil{return invalid("FCM_SERVICE_ACCOUNT_JSON")}}
+ var account struct{Type string `json:"type"`;ProjectID string `json:"project_id"`;ClientEmail string `json:"client_email"`;PrivateKey string `json:"private_key"`}
+ if json.Unmarshal(raw,&account)!=nil||account.Type!="service_account"||account.ProjectID!=c.FCMProjectID||strings.TrimSpace(account.ClientEmail)==""{return invalid("FCM_SERVICE_ACCOUNT_JSON")}
+ c.FCMPrivateKey,e=jwt.ParseRSAPrivateKeyFromPEM([]byte(account.PrivateKey));if e!=nil||c.FCMPrivateKey.Validate()!=nil{return invalid("FCM_SERVICE_ACCOUNT_JSON")};c.FCMClientEmail=strings.TrimSpace(account.ClientEmail);return nil
 }
 
 func loadOTP(c *Config)error{

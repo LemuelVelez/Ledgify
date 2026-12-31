@@ -23,3 +23,6 @@ backend/bin/
 backend/api
 backend/migrate.exe
 backend/seeder.exe
+
+**/*firebase-adminsdk*.json
+**/*service-account*.json

@@ -41,3 +41,6 @@ yarn-error.*
 /backend/seeder.exe
 /backend/bin/
 /bin/
+
+*firebase-adminsdk*.json
+*service-account*.json

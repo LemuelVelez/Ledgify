@@ -123,6 +123,7 @@ func Router(s auth.Service)http.Handler {
             syncRoutes(r,s)
             checkoutRoutes(r,s)
             smsRoutes(r,s)
+            pushRoutes(r,s)
             otpRoutes(r,s)
             payoutRoutes(r,s)
             privateKeyRoutes(r,s)

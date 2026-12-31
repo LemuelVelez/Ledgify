@@ -18,6 +18,7 @@ const connected = (n: Network.NetworkState) => n.isConnected === true && n.isInt
 const isValid = (s: SavedSession | null, now: number) => !!s && s.user.status === "active" && now >= s.lastOnlineAt && now-s.lastOnlineAt <= offlineLimit;
 export function LedgerProvider({ children }: { children: ReactNode }) {
   const [session,setSession]=useState<SavedSession|null>(null);
+  const [sessionEpoch,setSessionEpoch]=useState(0);
   const [store,setStore]=useState<StoreState>(emptyState);
   const [ready,setReady]=useState(false);
   const [startupError,setStartupError]=useState("");
@@ -89,13 +90,13 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     try{
       const next=await api.login(email,password);
       try{const prior=(await repo.readState()).scope;await repo.bindUser(next.user);if(prior&&(prior.id!==next.user.id||prior.institutionId!==next.user.institutionId))await forgetDeviceKey(prior);}catch(e){try{await api.start(next);await api.logout();}finally{await api.clear();}throw e;}
-      await api.start(next);setNow(Date.now());await refreshLocal();setOnline(true);networkRef.current=true;engine.resume();
+      await api.start(next);setNow(Date.now());await refreshLocal();setOnline(true);networkRef.current=true;engine.resume();setSessionEpoch(v=>v+1);
     }finally{lifecycle.current=false;}
     launch(true);
   }
   async function changePassword(oldPassword:string,newPassword:string){
     if(lifecycle.current)throw new Error("An account operation is in progress.");lifecycle.current=true;await engine.stop();
-    try{const next=await api.changePassword(oldPassword,newPassword);await repo.bindUser(next.user);await refreshLocal();setNow(Date.now());}
+    try{const next=await api.changePassword(oldPassword,newPassword);await repo.bindUser(next.user);await refreshLocal();setNow(Date.now());setSessionEpoch(v=>v+1);}
     finally{lifecycle.current=false;engine.resume();}launch(true);
   }
   async function signOut(discard=false){
@@ -136,10 +137,10 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     const allowed=allows(currentUser.role,c.operation.entity==="member"?"members.write":c.operation.entity==="fee"?"fees.write":c.operation.entity==="payment"?"payments.cash":"sms.send");
     return {opId:c.operation.opId,entity:c.operation.entity,action:c.operation.action,status:c.result.status,message:allowed?(c.result.message??"The server could not apply this operation."):"Your current role cannot access this change.",canKeepMine:allowed&&c.result.status==="conflict"&&(c.operation.entity==="fee"||c.operation.entity==="member")&&!!c.result.server,...(allowed?{mine:c.optimistic,server:c.result.server}:{})};
   }):[];
-  const value={ready,startupError,currentUser,isAuthenticated,mustChangePassword:currentUser?.mustChangePassword??false,signIn,signOut,discardLocal,changePassword,activeInstitutionId,users,fees,payments,balances,dashboard,payerOptions,collectorOptions,feeOptions,createFee,updateFee,deleteFee,createUser,updateUser,deleteUser,createPayment,voidPayment,queueReminder,conflicts,resolveConflict,pendingCount,online,syncStatus:(!online?"offline":syncStatus) as SyncStatus,syncError,syncNow,api,privateKeyMaintenanceError};
+  const value={ready,sessionEpoch,startupError,currentUser,isAuthenticated,mustChangePassword:currentUser?.mustChangePassword??false,signIn,signOut,discardLocal,changePassword,activeInstitutionId,users,fees,payments,balances,dashboard,payerOptions,collectorOptions,feeOptions,createFee,updateFee,deleteFee,createUser,updateUser,deleteUser,createPayment,voidPayment,queueReminder,conflicts,resolveConflict,pendingCount,online,syncStatus:(!online?"offline":syncStatus) as SyncStatus,syncError,syncNow,api,privateKeyMaintenanceError};
   return <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>;
 }
-type LedgerContextValue = {ready:boolean;startupError:string;currentUser:Identity|null;isAuthenticated:boolean;mustChangePassword:boolean;signIn:(e:string,p:string)=>Promise<void>;signOut:(discard?:boolean)=>Promise<void>;discardLocal:()=>Promise<void>;changePassword:(o:string,n:string)=>Promise<void>;activeInstitutionId:string;users:User[];fees:Fee[];payments:Payment[];balances:ReturnType<typeof localBalances>;dashboard:StoreState["dashboard"];payerOptions:{label:string;value:string}[];collectorOptions:{label:string;value:string}[];feeOptions:{label:string;value:string}[];createFee:(f:Fee)=>Promise<void>;updateFee:(f:Fee)=>Promise<void>;deleteFee:(id:string)=>Promise<void>;createUser:(u:User,password?:string)=>Promise<void>;updateUser:(u:User)=>Promise<void>;deleteUser:(id:string)=>Promise<void>;createPayment:(input:CashInput,id?:string)=>Promise<void>;voidPayment:(id:string,reason:string)=>Promise<void>;queueReminder:(input:ReminderInput)=>Promise<void>;conflicts:ConflictView[];resolveConflict:(id:string,choice:"mine"|"server")=>Promise<void>;pendingCount:number;online:boolean;syncStatus:SyncStatus;syncError:string;syncNow:()=>Promise<void>;api:ApiClient;privateKeyMaintenanceError:string};
+type LedgerContextValue = {ready:boolean;sessionEpoch:number;startupError:string;currentUser:Identity|null;isAuthenticated:boolean;mustChangePassword:boolean;signIn:(e:string,p:string)=>Promise<void>;signOut:(discard?:boolean)=>Promise<void>;discardLocal:()=>Promise<void>;changePassword:(o:string,n:string)=>Promise<void>;activeInstitutionId:string;users:User[];fees:Fee[];payments:Payment[];balances:ReturnType<typeof localBalances>;dashboard:StoreState["dashboard"];payerOptions:{label:string;value:string}[];collectorOptions:{label:string;value:string}[];feeOptions:{label:string;value:string}[];createFee:(f:Fee)=>Promise<void>;updateFee:(f:Fee)=>Promise<void>;deleteFee:(id:string)=>Promise<void>;createUser:(u:User,password?:string)=>Promise<void>;updateUser:(u:User)=>Promise<void>;deleteUser:(id:string)=>Promise<void>;createPayment:(input:CashInput,id?:string)=>Promise<void>;voidPayment:(id:string,reason:string)=>Promise<void>;queueReminder:(input:ReminderInput)=>Promise<void>;conflicts:ConflictView[];resolveConflict:(id:string,choice:"mine"|"server")=>Promise<void>;pendingCount:number;online:boolean;syncStatus:SyncStatus;syncError:string;syncNow:()=>Promise<void>;api:ApiClient;privateKeyMaintenanceError:string};
 const LedgerContext=createContext<LedgerContextValue|null>(null);
 export function useLedger(){const value=useContext(LedgerContext);if(!value)throw new Error("LedgerProvider is required.");return value;}
 export function useAuthenticatedLedger(){const value=useLedger();if(!value.isAuthenticated||!value.currentUser)throw new Error("Authenticated workspace required.");return {...value,currentUser:value.currentUser};}

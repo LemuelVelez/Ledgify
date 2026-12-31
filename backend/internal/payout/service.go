@@ -15,6 +15,7 @@ import (
  "ledgify/backend/internal/otp"
  "ledgify/backend/internal/paymongo"
  "ledgify/backend/internal/rbac"
+ "ledgify/backend/internal/push"
  "ledgify/backend/internal/sms"
  "github.com/jackc/pgx/v5"
 )
@@ -57,5 +58,5 @@ func(s Service) ConfirmAccount(ctx context.Context,u auth.User,session,b,action,
  if e=ledger.Audit(ctx,tx,u,"payout."+action,out.ID);e!=nil{return e};return s.notice(ctx,tx,u.InstitutionID,"","account_change","Ledgify: "+b+" payout account "+out.Status+" (ending "+out.LastFour+"). Contact the school if unexpected.")
  });return out,e}
 func(s Service) notice(ctx context.Context,tx pgx.Tx,inst,user,kind,text string)error{
- rows,e:=tx.Query(ctx,`SELECT id::text,email,phone,sms_opt_in FROM users WHERE institution_id=$1 AND status='active' AND deleted_at IS NULL AND (($2='' AND role IN ('admin','bursar')) OR id=NULLIF($2,'')::uuid)`,inst,user);if e!=nil{return e};type contact struct{id,email string;phone []byte;opted bool};var all []contact;for rows.Next(){var a contact;if e=rows.Scan(&a.id,&a.email,&a.phone,&a.opted);e!=nil{rows.Close();return e};all=append(all,a)};e=rows.Err();rows.Close();if e!=nil{return e};for _,a:=range all{if a.opted&&len(a.phone)>0{phone,e:=cryptox.Open(s.Auth.Config.DataKey,a.phone,"users:"+a.id+":phone");if e!=nil{return e};if _,e=sms.Queue(ctx,tx,s.Auth.Config,sms.Message{InstitutionID:inst,UserID:a.id,Kind:kind,Recipient:phone,Body:text});e!=nil{return e}};if user!=""{if e=mail.Queue(ctx,tx,s.Auth.Config,a.email,"Ledgify payout notice",text,"",nil,30);e!=nil{return e}}};return nil
+ rows,e:=tx.Query(ctx,`SELECT id::text,email,phone,sms_opt_in FROM users WHERE institution_id=$1 AND status='active' AND deleted_at IS NULL AND (($2='' AND role IN ('admin','bursar')) OR id=NULLIF($2,'')::uuid)`,inst,user);if e!=nil{return e};type contact struct{id,email string;phone []byte;opted bool};var all []contact;for rows.Next(){var a contact;if e=rows.Scan(&a.id,&a.email,&a.phone,&a.opted);e!=nil{rows.Close();return e};all=append(all,a)};e=rows.Err();rows.Close();if e!=nil{return e};for _,a:=range all{if e=push.Queue(ctx,tx,s.Auth.Config,push.Message{UserID:a.id,Kind:kind,Title:"Payout update",Body:"Open Ledgify to view the details.",Route:"/payouts",Priority:30});e!=nil{return e};if a.opted&&len(a.phone)>0{phone,e:=cryptox.Open(s.Auth.Config.DataKey,a.phone,"users:"+a.id+":phone");if e!=nil{return e};if _,e=sms.Queue(ctx,tx,s.Auth.Config,sms.Message{InstitutionID:inst,UserID:a.id,Kind:kind,Recipient:phone,Body:text});e!=nil{return e}};if user!=""{if e=mail.Queue(ctx,tx,s.Auth.Config,a.email,"Ledgify payout notice",text,"",nil,30);e!=nil{return e}}};return nil
 }
