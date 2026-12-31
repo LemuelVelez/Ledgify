@@ -84,7 +84,7 @@ export const MONTH_OPTIONS: SelectOption[] = [
   "October",
   "November",
   "December",
-].map((month) => ({ label: month, value: month }));
+].map((month, index) => ({ label: month, value: String(index + 1) }));
 
 export const RECORD_STATUS_OPTIONS: SelectOption[] = [
   { label: "Active", value: "active" },
@@ -92,15 +92,14 @@ export const RECORD_STATUS_OPTIONS: SelectOption[] = [
 ];
 
 export const PAYMENT_STATUS_OPTIONS: SelectOption[] = [
-  { label: "Paid", value: "paid" },
-  { label: "Partial", value: "partial" },
-  { label: "Unpaid", value: "unpaid" },
+  { label: "Pending", value: "pending" },
+  { label: "Posted", value: "posted" },
   { label: "Void", value: "void" },
 ];
 
 export const PAYMENT_METHOD_OPTIONS: SelectOption[] = [
   { label: "Cash", value: "cash" },
-  { label: "E-Wallet", value: "e_wallet" },
+  { label: "PayMongo", value: "paymongo" },
 ];
 
 export const TUTORIAL_COURSES = ["Reading Comprehension & Writing", "Numeracy Skills", "Mathematics"];

@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,7 +19,7 @@ import { colors, radius, spacing } from "@/constants/theme";
 import { useLedger } from "@/providers/LedgerProvider";
 
 export default function AuthScreen() {
-  const { isAuthenticated, signIn, mustChangePassword, changePassword } = useLedger();
+  const { isAuthenticated, signIn, mustChangePassword, changePassword, ready, startupError, pendingCount, discardLocal } = useLedger();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [secureEntry, setSecureEntry] = useState(true);
@@ -26,6 +27,9 @@ export default function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [newPassword, setNewPassword] = useState("");
 
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  if (!ready) return <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />;
   if (isAuthenticated) {
     return <Redirect href="/dashboard" />;
   }
@@ -109,9 +113,17 @@ export default function AuthScreen() {
               <Text style={styles.fieldLabel}>New password (at least 12 characters)</Text>
               <TextInput secureTextEntry autoCapitalize="none" value={newPassword} onChangeText={setNewPassword} style={styles.input} autoComplete="new-password" />
             </View>}
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+            {startupError || error ? <Text accessibilityRole="alert" style={styles.errorText}>{startupError || error}</Text> : null}
+            {pendingCount > 0 && !mustChangePassword ? <View style={styles.fieldWrap}>
+              <Text style={styles.authSubtitle}>{pendingCount} unsynchronized change(s) remain on this device. Sign in as their owner to synchronize.</Text>
+              {confirmDiscard ? <>
+                <Text style={styles.errorText}>Discard all unsynchronized records? This cannot be undone.</Text>
+                <Pressable disabled={busy} style={styles.primaryButton} onPress={async()=>{setBusy(true);try{await discardLocal();setConfirmDiscard(false);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not discard records.");}finally{setBusy(false);}}}><Text style={styles.primaryButtonText}>Discard local changes</Text></Pressable>
+                <Pressable onPress={()=>setConfirmDiscard(false)}><Text style={styles.backButtonText}>Cancel</Text></Pressable>
+              </> : <Pressable onPress={()=>setConfirmDiscard(true)}><Text style={styles.errorText}>Discard previous local changes</Text></Pressable>}
+            </View> : null}
 
-            <Pressable style={styles.primaryButton} onPress={submitLogin} disabled={busy}>
+            <Pressable style={styles.primaryButton} onPress={submitLogin} disabled={busy || !!startupError}>
               <Text style={styles.primaryButtonText}>{busy ? "Please wait…" : mustChangePassword ? "Change password" : "Sign in"}</Text>
               <Ionicons name="arrow-forward" size={19} color={colors.white} />
             </Pressable>

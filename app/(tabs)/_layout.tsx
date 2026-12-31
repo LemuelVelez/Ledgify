@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { Redirect, Tabs } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { colors, radius, spacing } from "@/constants/theme";
 import { useLedger } from "@/providers/LedgerProvider";
@@ -76,7 +76,8 @@ function FloatingTabBar({ state, navigation, availableTabs }: FloatingTabBarProp
 }
 
 export default function TabLayout() {
-  const { currentUser, isAuthenticated } = useLedger();
+  const { currentUser, isAuthenticated, ready } = useLedger();
+  if (!ready) return <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />;
   if (!isAuthenticated || !currentUser) return <Redirect href="/auth" />;
   const availableTabs = roleTabs[currentUser.role];
 

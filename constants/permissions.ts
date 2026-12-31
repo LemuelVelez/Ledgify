@@ -10,7 +10,7 @@ const permissions = {
   "payouts.read": staff, "payouts.platform.write": ["admin"], "payouts.school.write": ["bursar"],
   "payout_accounts.platform.write": ["admin"], "payout_accounts.school.submit": ["bursar"],
   "payout_accounts.school.approve": ["admin"], "sms.read": staff, "sms.send": staff,
-  "audit.read": ["admin"],
+  "audit.read": ["admin"], "sync.pull": all, "sync.push": all,
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof permissions;

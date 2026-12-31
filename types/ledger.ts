@@ -1,49 +1,20 @@
-export type Role = "admin" | "payer" | "bursar";
-
+export type Role = "admin" | "bursar" | "payer";
 export type RecordStatus = "active" | "inactive";
-
 export type FeeCategory = "registration" | "monthly" | "project";
-
-export type PaymentStatus = "paid" | "partial" | "unpaid" | "void";
-
-export type PaymentMethod = "cash" | "e_wallet";
-
-export type Institution = {
-  id: string;
-  name: string;
-  campus: string;
-};
-
-export type User = {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  program: string;
-  yearLevel: string;
-  status: RecordStatus;
-};
-
-export type Fee = {
-  id: string;
-  institutionId: string;
-  category: FeeCategory;
-  name: string;
-  program: string;
-  projectName: string;
-  amount: number;
-  dueDay: string;
-  status: RecordStatus;
-};
-
-export type Payment = {
-  id: string;
-  payerId: string;
-  feeId: string;
-  month: string;
-  amount: number;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  collectedById: string;
-  referenceNo: string;
-};
+export type PaymentStatus = "pending" | "posted" | "void";
+export type PaymentMethod = "cash" | "paymongo";
+export type BalanceStatus = "unpaid" | "partial" | "paid";
+export type Institution = { id: string; name: string; campus: string };
+export type Identity = { id: string; institutionId: string; name: string; email: string; role: Role; program: string; yearLevel: string; status: RecordStatus; mustChangePassword: boolean };
+export type Versioned = { version: number; updatedAt: string; deletedAt: string | null; pendingSync?: boolean };
+export type User = Identity & Versioned & { phone: string; smsOptIn: boolean };
+export type Fee = Versioned & { id: string; institutionId: string; category: FeeCategory; name: string; program: string; projectName: string; amountCentavos: number; dueDay: number; status: RecordStatus };
+export type Period = { periodYear: number; periodMonth: number };
+export type Commission = { rateBps: number; grossCentavos: number; paymongoFeeCentavos: number; netCentavos: number; commissionCentavos: number; schoolShareCentavos: number };
+export type Payment = Versioned & Period & { id: string; payerId: string; payerName: string; feeId: string; feeName: string; amountCentavos: number; method: PaymentMethod; status: PaymentStatus; collectedById: string | null; referenceNo: string; clientOpId: string; recordedAt: string; voidReason: string | null; commission?: Commission };
+export type FeeInput = Pick<Fee, "category" | "name" | "program" | "projectName" | "amountCentavos" | "dueDay" | "status">;
+export type MemberInput = Pick<User, "name" | "email" | "role" | "program" | "yearLevel" | "status" | "phone" | "smsOptIn"> & { temporaryPassword?: string };
+export type CashInput = Period & { payerId: string; feeId: string; amountCentavos: number };
+export type ReminderInput = Period & { payerId: string; feeId: string };
+export type Balance = Period & { payerId: string; payerName: string; feeId: string; feeName: string; dueDay: number; amountCentavos: number; postedCentavos: number; balanceCentavos: number; status: BalanceStatus; overpaid: boolean };
+export type Dashboard = Period & { collectedCentavos: number; outstandingCentavos: number; overpaidCentavos: number; unpaidCount: number; partialCount: number; paidCount: number; todayCollectionsCentavos?: number; platformBalanceCentavos?: number; schoolBalanceCentavos?: number };

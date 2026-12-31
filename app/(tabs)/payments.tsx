@@ -1,87 +1,14 @@
-import { CrudScreen, FieldConfig } from "@/components/ledger/CrudScreen";
+import { CrudScreen, type FieldConfig } from "@/components/ledger/CrudScreen";
 import { ScreenShell } from "@/components/ledger/ScreenShell";
 import { MONTH_OPTIONS, PAYMENT_METHOD_OPTIONS, PAYMENT_STATUS_OPTIONS } from "@/constants/ledger";
 import { allows } from "@/constants/permissions";
 import { useAuthenticatedLedger as useLedger } from "@/providers/LedgerProvider";
-import { Payment } from "@/types/ledger";
-import { formatCurrency, getLabel } from "@/utils/ledger";
-
-const payerPaymentFieldKeys = new Set<keyof Payment>(["feeId", "month", "amount", "method", "referenceNo"]);
-
-export default function PaymentsScreen() {
-  const {
-    currentUser,
-    payments,
-    createPayment,
-    updatePayment,
-    deletePayment,
-    feeOptions,
-    payerOptions,
-    collectorOptions,
-  } = useLedger();
-  const isPayer = currentUser.role === "payer";
-  const canManagePayments = allows(currentUser.role, "payments.cash");
-  const records = isPayer ? payments.filter((payment) => payment.payerId === currentUser.id) : payments;
-
-  const allFields: FieldConfig<Payment>[] = [
-    { key: "payerId", label: "Payer", type: "dropdown", options: payerOptions, required: true },
-    { key: "feeId", label: "Fee", type: "dropdown", options: feeOptions, required: true },
-    { key: "month", label: "Month", type: "dropdown", options: MONTH_OPTIONS, required: true },
-    { key: "amount", label: "Amount", type: "number", required: true },
-    { key: "method", label: "Payment method", type: "dropdown", options: PAYMENT_METHOD_OPTIONS, required: true },
-    { key: "status", label: "Payment status", type: "dropdown", options: PAYMENT_STATUS_OPTIONS, required: true },
-    { key: "collectedById", label: "Collected by", type: "dropdown", options: collectorOptions, required: true },
-    { key: "referenceNo", label: "Reference no.", type: "text" },
-  ];
-
-  const fields = isPayer ? allFields.filter((field) => payerPaymentFieldKeys.has(field.key)) : allFields;
-
-  const makeInitialPayment = (): Payment => ({
-    id: "",
-    payerId: isPayer ? currentUser.id : payerOptions[0]?.value ?? "",
-    feeId: feeOptions[0]?.value ?? "",
-    month: "April",
-    amount: 0,
-    method: "cash",
-    status: "paid",
-    collectedById: collectorOptions[0]?.value ?? currentUser.id,
-    referenceNo: "",
-  });
-
-  const createPaymentRecord = (payment: Payment) => {
-    if (!canManagePayments) return;
-    createPayment({
-      ...payment,
-      payerId: isPayer ? currentUser.id : payment.payerId,
-      status: payment.status,
-      collectedById: isPayer ? collectorOptions[0]?.value ?? currentUser.id : payment.collectedById,
-    });
-  };
-
-  return (
-    <ScreenShell title="Payments" subtitle="Cash and e-wallet payment records" currentRole={currentUser.role}>
-      <CrudScreen
-        addLabel={isPayer ? "Pay fee" : "Add payment"}
-        emptyText="No payment records yet."
-        readOnlyText="Ledger records are not connected to the server in this phase. No local financial changes are permitted."
-        fields={fields}
-        records={records}
-        makeInitial={makeInitialPayment}
-        onCreate={createPaymentRecord}
-        onUpdate={updatePayment}
-        onDelete={deletePayment}
-        canCreate={false}
-        canUpdate={false}
-        canDelete={false}
-        renderTitle={(payment) => getLabel(payerOptions, payment.payerId)}
-        renderSubtitle={(payment) => `${getLabel(feeOptions, payment.feeId)} • ${payment.month}`}
-        renderMeta={(payment) =>
-          `${formatCurrency(payment.amount)} • ${getLabel(PAYMENT_METHOD_OPTIONS, payment.method)} • ${getLabel(
-            PAYMENT_STATUS_OPTIONS,
-            payment.status,
-          )}`
-        }
-      />
-    </ScreenShell>
-  );
+import type { Payment } from "@/types/ledger";
+import { formatCurrency, getLabel, manilaPeriod, periodLabel } from "@/utils/ledger";
+export default function PaymentsScreen(){
+  const {currentUser,payments,createPayment,voidPayment,feeOptions,payerOptions,syncNow,online}=useLedger();
+  const canCash=allows(currentUser.role,"payments.cash");const canVoid=allows(currentUser.role,"payments.void");
+  const fields:FieldConfig<Payment>[]=[{key:"payerId",label:"Payer",type:"dropdown",options:payerOptions,required:true},{key:"feeId",label:"Fee",type:"dropdown",options:feeOptions,required:true},{key:"periodYear",label:"Year",type:"integer",required:true},{key:"periodMonth",label:"Month",type:"dropdown",numeric:true,options:MONTH_OPTIONS,required:true},{key:"amountCentavos",label:"Amount (PHP)",type:"money",required:true}];
+  const makeInitial=():Payment=>({id:"",payerId:payerOptions[0]?.value??"",payerName:"",feeId:feeOptions[0]?.value??"",feeName:"",...manilaPeriod(),amountCentavos:0,method:"cash",status:"posted",collectedById:currentUser.id,referenceNo:"",clientOpId:"",recordedAt:"",voidReason:null,version:0,updatedAt:"",deletedAt:null});
+  return <ScreenShell title="Payments" subtitle="Cash and online payment history" currentRole={currentUser.role}><CrudScreen addLabel="Record cash payment" emptyText="No synchronized payments." readOnlyText="Your payment history is read-only." records={payments} fields={fields} makeInitial={makeInitial} onCreate={p=>createPayment({payerId:p.payerId,feeId:p.feeId,periodYear:p.periodYear,periodMonth:p.periodMonth,amountCentavos:p.amountCentavos},p.id)} onDelete={voidPayment} canCreate={canCash} canUpdate={false} canDelete={canVoid&&online} canDeleteRecord={p=>p.status==="posted"} deleteLabel="Void" requireReason onRefresh={syncNow} renderTitle={p=>p.payerName} renderSubtitle={p=>`${p.feeName} • ${periodLabel(p)}`} renderMeta={p=>`${formatCurrency(p.amountCentavos)} • ${getLabel(PAYMENT_METHOD_OPTIONS,p.method)} • ${getLabel(PAYMENT_STATUS_OPTIONS,p.status)}\n${p.referenceNo}${p.commission?`\nCommission ${formatCurrency(p.commission.commissionCentavos)} • School ${formatCurrency(p.commission.schoolShareCentavos)}`:""}`}/></ScreenShell>;
 }

@@ -1,7 +1,7 @@
 import { Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, radius, spacing } from "@/constants/theme";
@@ -36,7 +36,8 @@ const quickStats = [
 ];
 
 export default function WelcomeScreen() {
-  const { isAuthenticated } = useLedger();
+  const { isAuthenticated, ready } = useLedger();
+  if (!ready) return <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />;
 
   if (isAuthenticated) {
     return <Redirect href="/dashboard" />;
