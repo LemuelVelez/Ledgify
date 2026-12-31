@@ -84,6 +84,7 @@ func Router(s auth.Service)http.Handler {
 	r.Route("/v1",func(r chi.Router){
         publicCheckoutRoutes(r,s)
         publicSMSRoutes(r,s)
+        publicPayoutRoutes(r,s)
 		r.Post("/auth/login",func(w http.ResponseWriter,r *http.Request){
 			var b struct{Email string `json:"email"`;Password string `json:"password"`}
 			if !decode(w,r,&b){return}
@@ -102,6 +103,7 @@ func Router(s auth.Service)http.Handler {
             checkoutRoutes(r,s)
             smsRoutes(r,s)
             otpRoutes(r,s)
+            payoutRoutes(r,s)
 			r.Get("/me",func(w http.ResponseWriter,r *http.Request){respond(w,200,r.Context().Value(identityKey{}).(identity).User)})
 			r.Post("/auth/logout",func(w http.ResponseWriter,r *http.Request){if err:=s.Logout(r.Context(),r.Context().Value(identityKey{}).(identity).Session);err!=nil{authError(w,err);return};w.WriteHeader(204)})
 			r.Post("/auth/change-password",func(w http.ResponseWriter,r *http.Request){

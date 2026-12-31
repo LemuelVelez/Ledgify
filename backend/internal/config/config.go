@@ -26,6 +26,8 @@ type Config struct {
  PayMongoLive, CommissionAppliesToCash bool
  PayMongoMethods []string
  CommissionBPS int
+ WalletAccountNumber string
+ TransferFee int64
  MySMSBaseURL, MySMSAPIKey, MySMSWebhookSecret, MySMSDeviceID string
  MySMSSIMSlot *int
  SMTPHost, SMTPUsername, SMTPPassword, SMTPFrom string
@@ -116,6 +118,8 @@ func Load() (Config, error) {
  prefix:="sk_test_";if c.PayMongoLive{prefix="sk_live_"};if !strings.HasPrefix(c.PayMongoKey,prefix){return c,invalid("PAYMONGO_SECRET_KEY mode")}
  methods,e:=required("PAYMONGO_PAYMENT_METHODS");if e!=nil{return c,e};seen:=map[string]bool{};for _,m:=range strings.Split(methods,","){m=strings.TrimSpace(m);if m==""||seen[m]{return c,invalid("PAYMONGO_PAYMENT_METHODS")};seen[m]=true;c.PayMongoMethods=append(c.PayMongoMethods,m)}
  rate,e:=required("PLATFORM_COMMISSION_BPS");if e!=nil{return c,e};c.CommissionBPS,e=strconv.Atoi(rate);if e!=nil||c.CommissionBPS<0||c.CommissionBPS>10000{return c,invalid("PLATFORM_COMMISSION_BPS")}
+ c.WalletAccountNumber=strings.TrimSpace(os.Getenv("PAYMONGO_WALLET_ACCOUNT_NUMBER"));if strings.Contains(c.WalletAccountNumber,"CHANGE_ME"){return c,invalid("PAYMONGO_WALLET_ACCOUNT_NUMBER")}
+ fee,e:=required("PAYOUT_TRANSFER_FEE_CENTAVOS");if e!=nil{return c,e};c.TransferFee,e=strconv.ParseInt(fee,10,64);if e!=nil||c.TransferFee<0||c.TransferFee>=5000000{return c,invalid("PAYOUT_TRANSFER_FEE_CENTAVOS")}
  if e=loadNotifications(&c);e!=nil{return c,e}
  if e=loadOTP(&c);e!=nil{return c,e}
 	return c, nil

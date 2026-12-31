@@ -48,10 +48,14 @@ type HTTPError struct { Status int }
 func(e *HTTPError) Error() string { return fmt.Sprintf("PayMongo returned HTTP %d",e.Status) }
 var httpClient = &http.Client{Timeout:12*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 func(c Client) request(ctx context.Context,method,path string,body any,dst any)error{
+ return c.requestWithKey(ctx,method,path,body,dst,"")
+}
+func(c Client) requestWithKey(ctx context.Context,method,path string,body any,dst any,key string)error{
  var reader io.Reader
  if body!=nil{b,e:=json.Marshal(body);if e!=nil{return e};reader=bytes.NewReader(b)}
  req,e:=http.NewRequestWithContext(ctx,method,"https://api.paymongo.com"+path,reader);if e!=nil{return e}
  req.SetBasicAuth(c.Key,"");req.Header.Set("Accept","application/json");if body!=nil{req.Header.Set("Content-Type","application/json")}
+ if key!=""{req.Header.Set("Idempotency-Key",key)}
  res,e:=httpClient.Do(req);if e!=nil{return errors.New("PayMongo connection failed")};defer res.Body.Close()
  if res.StatusCode<200||res.StatusCode>=300{return &HTTPError{res.StatusCode}}
  raw,e:=io.ReadAll(io.LimitReader(res.Body,2<<20));if e!=nil{return errors.New("PayMongo response unreadable")}
