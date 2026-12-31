@@ -1,3 +1,4 @@
+import { Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -47,7 +48,7 @@ export default function WelcomeScreen() {
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
             <View style={styles.logoWrap}>
-              <Ionicons name="bookmarks-outline" size={32} color={colors.primary} />
+              <Image source={require("@/assets/images/logo.png")} style={{ width: 64, height: 64 }} resizeMode="contain" accessibilityLabel="School seal" />
             </View>
             <View style={styles.badge}>
               <Ionicons name="shield-checkmark-outline" size={15} color={colors.primary} />

@@ -1,0 +1,12 @@
+# Optional local/Compose deployment; use the root Dockerfile in Coolify.
+# PostgreSQL is independently managed and must be reachable via DATABASE_URL.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    restart: unless-stopped

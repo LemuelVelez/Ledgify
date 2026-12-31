@@ -1,61 +1,63 @@
-# Welcome to your Expo app 👋
+# Ledgify
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo SDK 54 / React Native 0.81 mobile application and Go/PostgreSQL backend for Jewels Christian Baptist School Inc.
 
-## Get started
+## Current implementation
 
-1. Install dependencies
+Phases 1–2 provide database migrations, administrator bootstrap, authentication, role checks, fee/member repositories, cash-payment posting and voiding, period balances, dashboard totals and audit history. The Expo ledger screens are not yet connected to these repositories. PayMongo, SMS, payouts, offline sync and client encryption are not yet implemented. Do not deploy this intermediate revision for real collections.
 
-   ```bash
-   npm install
-   ```
+## Environment and local development
 
-2. Start the app
+There is exactly one environment file: `.env` at the repository root. Copy the root template and replace server-side example values. Do not commit `.env` or create `backend/.env`.
 
-   ```bash
-   npx expo start
-   ```
+```bash
+cp .env.example .env
+```
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Backend (phase 1)
-
-Install Go 1.23 or newer and PostgreSQL. From `backend/`, copy `.env.example` to `.env` and replace the example values with your own settings. Set up the database named in `DATABASE_URL` before running:
+Start an independently managed PostgreSQL database before running the following commands. For local development, set `APP_ENV=development`, point `DATABASE_URL` at the local database, and use the actual local API address for `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` (a LAN IP rather than localhost on a physical phone). Add `http://localhost:8081` to the exact CORS origin list if using Expo web locally. For production, use HTTPS and a certificate-verified PostgreSQL connection (`sslmode=verify-full`). Real environment variables override the root file.
 
 ```bash
 cd backend
-cp .env.example .env
-# Edit .env and start PostgreSQL before continuing.
 go mod tidy
 go run ./migrate
 go run ./seeder
 go run ./cmd/api
 ```
 
-Use `go run ./migrate status` to list migrations, and `go run ./migrate down` to roll back the last migration after confirmation. Never roll back a production database without a backup. Production database connections require `sslmode=verify-full`; terminate HTTPS at a trusted reverse proxy.
+Migration status: `go run ./migrate status`. Roll back the most recent migration: `go run ./migrate down` (interactive confirmation; back up first). Seeding is idempotent and does not reset existing passwords. The first admin must change their temporary password before accessing ledger routes.
 
-For the Expo app, copy the root `.env.example` to `.env`, set `EXPO_PUBLIC_API_URL` to the reachable backend origin, and run `npm install` then `npx expo start`. On a physical device, localhost refers to the phone, not your development machine.
+From the repository root in a separate terminal:
 
-The first administrator signs in with the configured bootstrap credentials and must change their temporary password. Authentication is connected to the API, but the ledger, payment and sync features are not connected yet. The app currently retains sessions only in memory; local financial edits are disabled. Do not deploy this intermediate phase for real school collections.
+```bash
+npm install
+npx expo start
+```
 
-## Learn more
+## Coolify: one API container, external PostgreSQL
 
-To learn more about developing your project with Expo, look at the following resources:
+- Create PostgreSQL as a separate resource in Coolify. Configure its TLS certificate and connection URL, and grant the API container network access. Use the reachable internal database hostname and ensure the certificate matches it. No PostgreSQL or Redis service is included in the API image.
+- Create one Dockerfile-based application from this repository. Set base directory `/`, Dockerfile `/Dockerfile`, port `8080`, and the sole public domain `https://ledgify.jrmsu-tc.tech`. Enable the reverse proxy's HTTPS certificate and HTTP-to-HTTPS redirect. The API listens on HTTP internally; do not expose it directly to the internet.
+- Enter the root `.env.example` settings in Coolify's runtime environment, replacing the required placeholders. Set `PUBLIC_API_URL=https://ledgify.jrmsu-tc.tech`, `APP_ENV=production`, `PORT=8080`, and a valid external `DATABASE_URL`. Keep signing/encryption secrets stable across deployments. Never pass server secrets as Docker build arguments.
+- The image contains `migrate`, `seeder` and `api`. The entrypoint executes migrations, then seeding, then replaces itself with the API process. If either database command fails, the API does not start. The API itself only checks schema/bootstrap readiness.
+- Use `/healthz` for the health check. The optional root Compose file also starts only one API container; it never creates a database.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+The same public backend origin is used for Expo and future payment/SMS webhook callbacks. PayMongo and MySMS webhook endpoints are not ready to register until their respective implementation phases are delivered.
 
-## Join the community
+## Expo / EAS deployment
 
-Join our community of developers creating universal apps.
+Use the existing Expo project on expo.dev. All EAS build profiles set `EXPO_PUBLIC_API_URL=https://ledgify.jrmsu-tc.tech`. Do not upload the root `.env` or server secrets to Expo or configure them in EAS. The `.easignore` excludes the backend and all environment files. Expo only needs the public API URL.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
-# Ledgify
+Install dependencies with `npm install`. SQLCipher and the native development-build requirement will be introduced with phase 6; do not assume encrypted offline storage exists in this revision.
+
+## API routes implemented in phases 1–2
+
+All ledger routes require a bearer token and a completed password change. Lists accept `limit` (1–500, default 100) and `offset`. Balances and dashboard accept `periodYear` and `periodMonth` together; omission selects the current Asia/Manila period. All money is in integer centavos at the API boundary.
+
+- `GET /healthz`
+- `POST /v1/auth/login`, `/v1/auth/refresh`, `/v1/auth/logout`, `/v1/auth/change-password`; `GET /v1/me`
+- `GET|POST /v1/fees`, `GET|PUT /v1/fees/{id}`, `POST /v1/fees/{id}/deactivate`
+- `GET|POST /v1/members`, `GET|PUT /v1/members/{id}`, `POST /v1/members/{id}/deactivate`
+- `GET|POST /v1/payments`, `GET /v1/payments/{id}`, `POST /v1/payments/{id}/void`
+- `GET /v1/balances`, `GET /v1/dashboard`, `GET /v1/audit-logs`
+
+Updates and deactivations require the current record version. A cash payment requires a unique client operation UUID. Overpayments are retained and audited; voids require a reason and cannot be edited or deleted. A ledger void is an accounting operation, not a provider refund. Payment receipt and contact-change jobs are persisted but will not be delivered until phase 4.

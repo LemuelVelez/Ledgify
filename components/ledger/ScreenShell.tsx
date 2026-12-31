@@ -1,3 +1,4 @@
+import { Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { ReactNode, useState } from "react";
@@ -36,7 +37,7 @@ export function ScreenShell({ title, subtitle, currentRole, children }: ScreenSh
           </View>
           <View style={styles.accountCard}>
             <View style={styles.accountIcon}>
-              <Ionicons name="person-outline" size={18} color={colors.primary} />
+              <Image source={require("@/assets/images/logo.png")} style={{ width: 34, height: 34 }} resizeMode="contain" accessibilityLabel="School seal" />
             </View>
             <View style={styles.accountTextWrap}>
               <Text style={styles.accountName} numberOfLines={1}>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
+ "path/filepath"
 	"os"
 	"strconv"
 	"strings"
@@ -34,7 +35,9 @@ func required(name string) (string, error) {
 // LoadDatabase reads only the variables required by schema commands.
 func LoadDatabase() (Config, error) {
  var c Config
- if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) { return c, errors.New("invalid .env") }
+ // Commands run from backend/; only the repository-root environment file is loaded.
+ // Coolify injects environment variables directly; they take priority over the file.
+ if err := godotenv.Load(filepath.Join("..", ".env")); err != nil && !errors.Is(err, os.ErrNotExist) { return c, errors.New("invalid root .env") }
  c.Environment = os.Getenv("APP_ENV")
  var err error
  c.DatabaseURL, err = required("DATABASE_URL"); if err != nil { return c, err }

@@ -1,0 +1,16 @@
+# Only backend sources enter the container build context.
+**
+!Dockerfile
+!backend/
+!backend/**
+# Never include secrets or local artifacts, even under backend/.
+**/.env
+**/.env.*
+**/.git
+**/.git/**
+**/node_modules
+**/node_modules/**
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

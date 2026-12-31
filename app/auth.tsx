@@ -1,3 +1,4 @@
+import { Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { useState } from "react";
@@ -59,7 +60,7 @@ export default function AuthScreen() {
             </Pressable>
 
             <View style={styles.logoWrap}>
-              <Ionicons name="lock-closed-outline" size={30} color={colors.primary} />
+              <Image source={require("@/assets/images/logo.png")} style={{ width: 64, height: 64 }} resizeMode="contain" accessibilityLabel="School seal" />
             </View>
 
             <View style={styles.authHeader}>

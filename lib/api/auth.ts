@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, body: unknown, accessToken?: string): Promise<T> {
-  const base = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+  const base = (process.env.EXPO_PUBLIC_API_URL ?? "https://ledgify.jrmsu-tc.tech").trim().replace(/\/+$/, "");
   if (!base) throw new Error("EXPO_PUBLIC_API_URL is not configured.");
   if (!__DEV__ && !base.startsWith("https://")) throw new Error("The API must use HTTPS.");
   const controller = new AbortController();
