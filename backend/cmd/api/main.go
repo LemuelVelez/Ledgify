@@ -27,7 +27,7 @@ func run(ctx context.Context)error{
  unlock();if err!=nil{return err}
  var adminExists bool
  if err=pool.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM users WHERE role='admin' AND status='active' AND deleted_at IS NULL)").Scan(&adminExists);err!=nil{return errors.New("could not check administrator setup")}
- if !adminExists{return errors.New("Run \"go run ./seeder\" first")}
+ if !adminExists{return errors.New("Run \"go run seed\" first")}
  workerCtx,cancelWorker:=context.WithCancel(ctx);defer cancelWorker()
  go func(){ticker:=time.NewTicker(5*time.Minute);defer ticker.Stop();for{select{case <-workerCtx.Done():return;case <-ticker.C:
   if _,e:=pool.Exec(workerCtx,"DELETE FROM auth_rate_limits WHERE expires_at<now()-interval '1 hour'");e!=nil&&workerCtx.Err()==nil{slog.Warn("auth rate limit cleanup failed")}

@@ -4,7 +4,7 @@ Expo SDK 54 / React Native 0.81 mobile application and Go/PostgreSQL backend for
 
 ## Current implementation
 
-Phases 1–2 provide database migrations, administrator bootstrap, authentication, role checks, fee/member repositories, cash-payment posting and voiding, period balances, dashboard totals and audit history. The Expo ledger screens are not yet connected to these repositories. PayMongo, SMS, payouts, offline sync and client encryption are not yet implemented. Do not deploy this intermediate revision for real collections.
+Phases 1–4 add database migrations, administrator bootstrap, authentication, ledger operations, PayMongo checkout and commission accounting, SMS/email notifications, OTP and payout operations. Provider-specific payout institution fields and e-wallet account formats still require confirmation. Offline sync, mobile API integration and client encryption remain incomplete. Do not deploy this intermediate revision for real collections.
 
 ## Environment and local development
 
@@ -14,17 +14,15 @@ There is exactly one environment file: `.env` at the repository root. Copy the r
 cp .env.example .env
 ```
 
-Start an independently managed PostgreSQL database before running the following commands. For local development, set `APP_ENV=development`, point `DATABASE_URL` at the local database, and use the actual local API address for `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` (a LAN IP rather than localhost on a physical phone). Add `http://localhost:8081` to the exact CORS origin list if using Expo web locally. For production, use HTTPS and a certificate-verified PostgreSQL connection (`sslmode=verify-full`). Real environment variables override the root file.
+Start an independently managed PostgreSQL database before running the following commands from the repository root (Go 1.23 or later). The checked-in `go.work` resolves the local `migrate` and `seed` command modules; do not set `GOWORK=off` for these root commands. For local development, set `APP_ENV=development`, point `DATABASE_URL` at the local database, and use the actual local API address for `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` (a LAN IP rather than localhost on a physical phone). Add `http://localhost:8081` to the exact CORS origin list if using Expo web locally. For production, use HTTPS and a certificate-verified PostgreSQL connection (`sslmode=verify-full`). Real environment variables override the root file.
 
 ```bash
-cd backend
-go mod tidy
-go run ./migrate
-go run ./seeder
-go run ./cmd/api
+go run migrate
+go run seed
+go run ./backend/cmd/api
 ```
 
-Migration status: `go run ./migrate status`. Roll back the most recent migration: `go run ./migrate down` (interactive confirmation; back up first). Seeding is idempotent and does not reset existing passwords. The first admin must change their temporary password before accessing ledger routes.
+Migration status: `go run migrate status`. Roll back the most recent migration: `go run migrate down` (interactive confirmation; back up first). Seeding is idempotent and does not reset existing passwords. The first admin must change their temporary password before accessing ledger routes.
 
 From the repository root in a separate terminal:
 
@@ -41,7 +39,7 @@ npx expo start
 - The image contains `migrate`, `seeder` and `api`. The entrypoint executes migrations, then seeding, then replaces itself with the API process. If either database command fails, the API does not start. The API itself only checks schema/bootstrap readiness.
 - Use `/healthz` for the health check. The optional root Compose file also starts only one API container; it never creates a database.
 
-The same public backend origin is used for Expo and future payment/SMS webhook callbacks. PayMongo and MySMS webhook endpoints are not ready to register until their respective implementation phases are delivered.
+The same public backend origin is used for Expo and payment/SMS webhook callbacks. Keep the integration in its test environment until the remaining phases and deployment validation are complete.
 
 ## Expo / EAS deployment
 
@@ -60,4 +58,4 @@ All ledger routes require a bearer token and a completed password change. Lists 
 - `GET|POST /v1/payments`, `GET /v1/payments/{id}`, `POST /v1/payments/{id}/void`
 - `GET /v1/balances`, `GET /v1/dashboard`, `GET /v1/audit-logs`
 
-Updates and deactivations require the current record version. A cash payment requires a unique client operation UUID. Overpayments are retained and audited; voids require a reason and cannot be edited or deleted. A ledger void is an accounting operation, not a provider refund. Payment receipt and contact-change jobs are persisted but will not be delivered until phase 4.
+Updates and deactivations require the current record version. A cash payment requires a unique client operation UUID. Overpayments are retained and audited; voids require a reason and cannot be edited or deleted. A ledger void is an accounting operation, not a provider refund. Payment receipt and contact-change jobs are persisted for the backend notification worker.

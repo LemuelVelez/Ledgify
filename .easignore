@@ -46,10 +46,13 @@ app-example
 
 # EAS receives the Expo app only, not the Go backend or deployment files.
 /backend/
+/migrate/
+/seed/
+/go.work
+/go.work.sum
 /Dockerfile
 /docker-compose.yml
 /.dockerignore
-/DELETE.patch
 # Do not upload even the combined root example to the mobile build workers.
 /.env
 /.env.*

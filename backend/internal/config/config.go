@@ -47,11 +47,17 @@ func required(name string) (string, error) {
 // LoadDatabase reads only the variables required by schema commands.
 func LoadDatabase() (Config, error) {
  var c Config
- // Commands run from backend/; only the repository-root environment file is loaded.
+ // Root commands load the single repository-root .env. The legacy backend
+ // entrypoints and container work directory resolve the same file one level up.
  // Coolify injects environment variables directly; they take priority over the file.
- if err := godotenv.Load(filepath.Join("..", ".env")); err != nil && !errors.Is(err, os.ErrNotExist) { return c, errors.New("invalid root .env") }
+ cwd, err := os.Getwd()
+ if err != nil { return c, errors.New("could not determine working directory") }
+ root := cwd
+ if filepath.Base(cwd) == "backend" {
+  root = filepath.Dir(cwd)
+ }
+ if err := godotenv.Load(filepath.Join(root, ".env")); err != nil && !errors.Is(err, os.ErrNotExist) { return c, errors.New("invalid root .env") }
  c.Environment = os.Getenv("APP_ENV")
- var err error
  c.DatabaseURL, err = required("DATABASE_URL"); if err != nil { return c, err }
  u, err := url.Parse(c.DatabaseURL)
  if err != nil || u.Host == "" || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Path == "" || u.Path == "/" { return c, invalid("DATABASE_URL") }

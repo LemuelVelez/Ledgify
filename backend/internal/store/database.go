@@ -77,8 +77,8 @@ func Provider(pool *pgxpool.Pool)(*goose.Provider,*sql.DB,error){
 
 func RequireCurrent(ctx context.Context,pool *pgxpool.Pool) error {
  p,db,err:=Provider(pool);if err!=nil{return err};defer db.Close()
- status,err:=p.Status(ctx);if err!=nil{return errors.New("could not read migration status; run \"go run ./migrate\" first")}
- for _,m:=range status{if m.State!=goose.StateApplied{return errors.New("Run \"go run ./migrate\" first")}}
+ status,err:=p.Status(ctx);if err!=nil{return errors.New("could not read migration status; run \"go run migrate\" first")}
+ for _,m:=range status{if m.State!=goose.StateApplied{return errors.New("Run \"go run migrate\" first")}}
  return nil
 }
 
