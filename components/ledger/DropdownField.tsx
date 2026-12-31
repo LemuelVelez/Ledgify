@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 
 export type SelectOption = {
   label: string;
@@ -17,6 +17,7 @@ type DropdownFieldProps = {
 };
 
 export function DropdownField({ label, value, options, onChange }: DropdownFieldProps) {
+  const colors = usePalette(); const styles = makeStyles(colors);
   const [visible, setVisible] = useState(false);
   const selected = useMemo(() => options.find((option) => option.value === value), [options, value]);
 
@@ -28,7 +29,7 @@ export function DropdownField({ label, value, options, onChange }: DropdownField
   return (
     <View style={styles.wrap}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
-      <Pressable style={styles.trigger} onPress={() => setVisible(true)}>
+      <Pressable style={styles.trigger} accessibilityRole="button" accessibilityLabel={label||"Select option"} onPress={() => setVisible(true)}>
         <Text style={[styles.triggerText, !selected && styles.placeholder]} numberOfLines={1}>
           {selected?.label ?? "Select"}
         </Text>
@@ -67,14 +68,14 @@ export function DropdownField({ label, value, options, onChange }: DropdownField
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   wrap: {
     gap: 8,
   },
   label: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "600",
   },
   trigger: {
     minHeight: 52,
@@ -92,7 +93,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "600",
   },
   placeholder: {
     color: colors.muted,
@@ -103,7 +104,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    backgroundColor: colors.overlay,
   },
   modalCard: {
     maxHeight: "78%",
@@ -120,7 +121,7 @@ const styles = StyleSheet.create({
   modalTitle: {
     color: colors.text,
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   closeButton: {
     width: 38,
@@ -155,7 +156,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: "600",
   },
   selectedOptionText: {
     color: colors.primary,

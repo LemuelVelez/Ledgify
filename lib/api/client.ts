@@ -96,7 +96,7 @@ export class ApiClient {
     let result: T;
     try { result = await request<T>(path, method, body, s.accessToken); }
     catch (e) {
-      if (!(e instanceof ApiError) || e.status !== 401) throw e;
+      if (!(e instanceof ApiError) || e.status !== 401 || !["invalid_credentials","unauthenticated"].includes(e.code)) throw e;
       if (epoch !== this.epoch) throw new Error("Session changed.");
       const next = await this.renew(s);
       if (epoch !== this.epoch) throw new Error("Session changed.");

@@ -1,0 +1,12 @@
+import { Redirect } from "expo-router";
+import { ActivityIndicator, Pressable, Text, TextInput, View, type TextInputProps } from "react-native";
+import type { ReactNode } from "react";
+import { radius, spacing, usePalette } from "@/constants/theme";
+import { allows, type Permission } from "@/constants/permissions";
+import { useLedger } from "@/providers/LedgerProvider";
+export function Gate({permission,children}:{permission?:Permission;children:ReactNode}){const {ready,isAuthenticated,currentUser}=useLedger();const c=usePalette();if(!ready)return <ActivityIndicator style={{flex:1}} color={c.primary}/>;if(!isAuthenticated||!currentUser)return <Redirect href="/auth"/>;if(permission&&!allows(currentUser.role,permission))return <Redirect href="/dashboard"/>;return <>{children}</>;}
+export function Card({children}:{children:ReactNode}){const c=usePalette();return <View style={{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:radius.lg,padding:spacing.md,gap:spacing.sm}}>{children}</View>;}
+export function Copy({children,strong=false,error=false}:{children:ReactNode;strong?:boolean;error?:boolean}){const c=usePalette();return <Text accessibilityRole={error?"alert":undefined} style={{color:error?c.danger:strong?c.text:c.muted,fontSize:strong?17:14,fontWeight:strong?"600":"400",lineHeight:23}}>{error?"⚠ ":""}{children}</Text>;}
+export function Action({label,onPress,disabled=false,secondary=false}:{label:string;onPress:()=>void;disabled?:boolean;secondary?:boolean}){const c=usePalette();return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={{minHeight:48,padding:spacing.sm,borderRadius:radius.md,backgroundColor:secondary?c.primarySoft:c.primary,opacity:disabled ? .5 : 1,justifyContent:"center",alignItems:"center"}}><Text style={{color:secondary?c.primary:c.onPrimary,fontWeight:"600",fontSize:15}}>{label}</Text></Pressable>;}
+export function Field({label,...props}:TextInputProps&{label:string}){const c=usePalette();return <View style={{gap:spacing.xs}}><Text style={{color:c.text,fontWeight:"500"}}>{label}</Text><TextInput {...props} accessibilityLabel={label} placeholderTextColor={c.muted} style={{minHeight:48,borderWidth:1,borderColor:c.border,borderRadius:radius.md,paddingHorizontal:spacing.sm,color:c.text,backgroundColor:c.background,fontSize:15}}/></View>;}
+export const errorMessage=(e:unknown)=>e instanceof Error?e.message:"Request failed.";

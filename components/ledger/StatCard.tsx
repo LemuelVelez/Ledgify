@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, Text, View } from "react-native";
 
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 
 type StatCardProps = {
   label: string;
@@ -10,6 +10,7 @@ type StatCardProps = {
 };
 
 export function StatCard({ label, value, icon }: StatCardProps) {
+  const colors = usePalette(); const styles = makeStyles(colors);
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
@@ -21,7 +22,7 @@ export function StatCard({ label, value, icon }: StatCardProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   card: {
     flexGrow: 1,
     flexShrink: 1,
@@ -46,11 +47,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: colors.text,
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   label: {
     color: colors.muted,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "600",
   },
 });

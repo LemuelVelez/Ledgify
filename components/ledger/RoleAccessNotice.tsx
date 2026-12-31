@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, Text, View } from "react-native";
 
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 
 type RoleAccessNoticeProps = {
   title: string;
@@ -10,6 +10,7 @@ type RoleAccessNoticeProps = {
 };
 
 export function RoleAccessNotice({ title, description, icon = "lock-closed-outline" }: RoleAccessNoticeProps) {
+  const colors = usePalette(); const styles = makeStyles(colors);
   return (
     <View style={styles.card}>
       <View style={styles.iconWrap}>
@@ -21,7 +22,7 @@ export function RoleAccessNotice({ title, description, icon = "lock-closed-outli
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   card: {
     minHeight: 240,
     alignItems: "center",
@@ -45,7 +46,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     color: colors.text,
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "600",
     textAlign: "center",
   },
   description: {

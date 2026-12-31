@@ -1,0 +1,11 @@
+import { useCallback,useEffect,useState } from "react";
+import { ScrollView } from "react-native";
+import { router,useLocalSearchParams } from "expo-router";
+import { ScreenShell } from "@/components/ledger/ScreenShell";
+import { Action,Card,Copy,Gate,errorMessage } from "@/components/ledger/Workspace";
+import { useAuthenticatedLedger } from "@/providers/LedgerProvider";
+import type { Checkout } from "@/lib/api/checkout";
+import { formatCurrency,periodLabel } from "@/utils/ledger";
+import { spacing } from "@/constants/theme";
+export default function CheckoutResult(){return <Gate permission="checkout.create"><Result/></Gate>;}
+function Result(){const {checkoutId}=useLocalSearchParams<{checkoutId?:string}>();const {api,online,currentUser,syncNow}=useAuthenticatedLedger();const [data,setData]=useState<Checkout|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);const load=useCallback(async()=>{if(!online||typeof checkoutId!=="string"||!/^[0-9a-f-]{36}$/i.test(checkoutId))return;setBusy(true);setError("");try{const c=await api.call<Checkout>(`/checkouts/${encodeURIComponent(checkoutId)}`);setData(c);if(c.status==="paid")await syncNow();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}},[api,online,checkoutId,syncNow]);useEffect(()=>{void load();},[api,online,checkoutId]);return <ScreenShell back title="Checkout result" subtitle="Server-confirmed payment status" currentRole={currentUser.role}><ScrollView contentContainerStyle={{gap:spacing.md}}><Card><Copy strong>{busy?"Checking payment…":data?.status==="paid"?"Payment confirmed":data?.status??"Awaiting confirmation"}</Copy>{data?<><Copy>{formatCurrency(data.amountCentavos)} · {periodLabel(data)}</Copy><Copy>{data.referenceNumber}</Copy></>:null}{error?<Copy error>{error}</Copy>:null}<Copy>Only the server can confirm that money was received. A pending payment may take time to reconcile.</Copy><Action label="Refresh status" disabled={busy||!online} onPress={()=>void load()}/>{data?.status==="paid"?<Action secondary label="View receipt" onPress={()=>router.push({pathname:"/payment-receipt",params:{id:data.paymentId}})}/>:null}<Action secondary label="Payment history" onPress={()=>router.replace("/payments")}/></Card></ScrollView></ScreenShell>;}

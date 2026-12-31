@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleShee
 import { Redirect, router, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { DropdownField } from "@/components/ledger/DropdownField";
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 import { allows } from "@/constants/permissions";
 import { emptyPrivateFields, maintainPrivateKeys, PrivateRecords, type KeyState, type PrivateFields, type RecordType } from "@/lib/crypto/private-records";
 import { useAuthenticatedLedger, useLedger } from "@/providers/LedgerProvider";
@@ -12,9 +12,11 @@ import type { Identity } from "@/types/ledger";
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:"Private record request failed.";
 const titles:Record<keyof PrivateFields,string>={guardianName:"Guardian name",address:"Address",birthDate:"Birth date (YYYY-MM-DD)",privateNotes:"Private notes",note:"Private payment note"};
 function Action({label,onPress,disabled=false,secondary=false}:{label:string;onPress:()=>void;disabled?:boolean;secondary?:boolean}){
+  const colors = usePalette(); const styles = makeStyles(colors);
  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.button,secondary&&styles.secondary,disabled&&styles.disabled]}><Text style={secondary?styles.secondaryText:styles.buttonText}>{label}</Text></Pressable>;
 }
 function Workspace({user}:{user:Identity}){
+  const colors = usePalette(); const styles = makeStyles(colors);
  const {api,online,users,payments,privateKeyMaintenanceError}=useAuthenticatedLedger();
  const [client]=useState(()=>new PrivateRecords(api,user));
  const [keyState,setKeyState]=useState<KeyState|null>(null);
@@ -59,9 +61,10 @@ function Workspace({user}:{user:Identity}){
  </>;
 }
 export default function EncryptionRecoveryScreen(){
+  const colors = usePalette(); const styles = makeStyles(colors);
  const {ready,isAuthenticated,currentUser}=useLedger();
  if(!ready)return <ActivityIndicator style={{flex:1}} color={colors.primary}/>;
  if(!isAuthenticated||!currentUser)return <Redirect href="/auth"/>;
  return <SafeAreaView style={styles.page}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}><Action label="Back to dashboard" secondary onPress={()=>router.replace("/dashboard")}/><Workspace key={`${currentUser.id}:${currentUser.role}`} user={currentUser}/></ScrollView></SafeAreaView>;
 }
-const styles=StyleSheet.create({page:{flex:1,backgroundColor:colors.background},content:{width:"100%",maxWidth:800,alignSelf:"center",gap:spacing.md,padding:spacing.lg,paddingBottom:spacing.xl},card:{backgroundColor:colors.card,borderColor:colors.border,borderWidth:1,borderRadius:radius.lg,padding:spacing.md,gap:spacing.md},heading:{fontSize:20,fontWeight:"600",color:colors.text},body:{fontSize:14,lineHeight:21,color:colors.text},status:{fontSize:14,fontWeight:"600",color:colors.success},error:{fontSize:14,color:colors.danger},input:{minHeight:48,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:spacing.sm,color:colors.text,backgroundColor:colors.background,fontSize:15},multiline:{minHeight:90,textAlignVertical:"top"},button:{minHeight:48,borderRadius:radius.md,backgroundColor:colors.primary,alignItems:"center",justifyContent:"center",paddingHorizontal:spacing.md},buttonText:{fontSize:15,fontWeight:"600",color:colors.white},secondary:{backgroundColor:colors.primarySoft},secondaryText:{fontSize:15,fontWeight:"600",color:colors.primary},disabled:{opacity:.5},field:{gap:spacing.xs},label:{fontSize:14,fontWeight:"600",color:colors.text}});
+const makeStyles = (colors: Palette) => StyleSheet.create({page:{flex:1,backgroundColor:colors.background},content:{width:"100%",maxWidth:800,alignSelf:"center",gap:spacing.md,padding:spacing.lg,paddingBottom:spacing.xl},card:{backgroundColor:colors.card,borderColor:colors.border,borderWidth:1,borderRadius:radius.lg,padding:spacing.md,gap:spacing.md},heading:{fontSize:20,fontWeight:"600",color:colors.text},body:{fontSize:14,lineHeight:21,color:colors.text},status:{fontSize:14,fontWeight:"600",color:colors.success},error:{fontSize:14,color:colors.danger},input:{minHeight:48,borderWidth:1,borderColor:colors.border,borderRadius:radius.md,padding:spacing.sm,color:colors.text,backgroundColor:colors.background,fontSize:15},multiline:{minHeight:90,textAlignVertical:"top"},button:{minHeight:48,borderRadius:radius.md,backgroundColor:colors.primary,alignItems:"center",justifyContent:"center",paddingHorizontal:spacing.md},buttonText:{fontSize:15,fontWeight:"600",color:colors.onPrimary},secondary:{backgroundColor:colors.primarySoft},secondaryText:{fontSize:15,fontWeight:"600",color:colors.primary},disabled:{opacity:.5},field:{gap:spacing.xs},label:{fontSize:14,fontWeight:"600",color:colors.text}});

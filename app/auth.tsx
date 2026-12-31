@@ -15,10 +15,11 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 import { useLedger } from "@/providers/LedgerProvider";
 
 export default function AuthScreen() {
+  const colors = usePalette(); const styles = makeStyles(colors);
   const { isAuthenticated, signIn, mustChangePassword, changePassword, ready, startupError, pendingCount, discardLocal } = useLedger();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -125,7 +126,7 @@ export default function AuthScreen() {
 
             <Pressable style={styles.primaryButton} onPress={submitLogin} disabled={busy || !!startupError}>
               <Text style={styles.primaryButtonText}>{busy ? "Please wait…" : mustChangePassword ? "Change password" : "Sign in"}</Text>
-              <Ionicons name="arrow-forward" size={19} color={colors.white} />
+              <Ionicons name="arrow-forward" size={19} color={colors.onPrimary} />
             </Pressable>
           </View>
 
@@ -135,7 +136,7 @@ export default function AuthScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -177,7 +178,7 @@ const styles = StyleSheet.create({
   backButtonText: {
     color: colors.primary,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   logoWrap: {
     width: 70,
@@ -193,14 +194,14 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.primary,
     fontSize: 12,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: 0.7,
     textTransform: "uppercase",
   },
   authTitle: {
     color: colors.text,
     fontSize: 30,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: -0.7,
   },
   authSubtitle: {
@@ -215,7 +216,7 @@ const styles = StyleSheet.create({
   fieldLabel: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   input: {
     minHeight: 54,
@@ -253,7 +254,7 @@ const styles = StyleSheet.create({
   errorText: {
     color: colors.danger,
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "600",
   },
   primaryButton: {
     minHeight: 54,
@@ -266,9 +267,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   primaryButtonText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   accountSection: {
     gap: spacing.sm,
@@ -281,7 +282,7 @@ const styles = StyleSheet.create({
   accountTitle: {
     color: colors.text,
     fontSize: 14,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   accountGrid: {
     flexDirection: "row",
@@ -317,7 +318,7 @@ const styles = StyleSheet.create({
   accountName: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   accountEmail: {
     marginTop: 2,

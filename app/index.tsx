@@ -4,7 +4,7 @@ import { Redirect, router } from "expo-router";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { colors, radius, spacing } from "@/constants/theme";
+import { usePalette, type Palette, radius, spacing } from "@/constants/theme";
 import { useLedger } from "@/providers/LedgerProvider";
 
 const featureCards = [
@@ -36,6 +36,7 @@ const quickStats = [
 ];
 
 export default function WelcomeScreen() {
+  const colors = usePalette(); const styles = makeStyles(colors);
   const { isAuthenticated, ready } = useLedger();
   if (!ready) return <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />;
 
@@ -76,7 +77,7 @@ export default function WelcomeScreen() {
 
           <Pressable style={styles.primaryButton} onPress={() => router.push("./auth")}>
             <Text style={styles.primaryButtonText}>Get started</Text>
-            <Ionicons name="arrow-forward" size={19} color={colors.white} />
+            <Ionicons name="arrow-forward" size={19} color={colors.onPrimary} />
           </Pressable>
         </View>
 
@@ -96,7 +97,7 @@ export default function WelcomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
@@ -149,7 +150,7 @@ const styles = StyleSheet.create({
   badgeText: {
     color: colors.primary,
     fontSize: 12,
-    fontWeight: "900",
+    fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.4,
   },
@@ -159,7 +160,7 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: colors.primary,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: 0.8,
     textTransform: "uppercase",
   },
@@ -167,7 +168,7 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     color: colors.text,
     fontSize: 44,
-    fontWeight: "900",
+    fontWeight: "600",
     letterSpacing: -1.3,
     lineHeight: 50,
   },
@@ -197,12 +198,12 @@ const styles = StyleSheet.create({
   statValue: {
     color: colors.text,
     fontSize: 24,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   statLabel: {
     color: colors.muted,
     fontSize: 12,
-    fontWeight: "800",
+    fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.3,
   },
@@ -218,9 +219,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   primaryButtonText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   featureGrid: {
     width: "100%",
@@ -251,7 +252,7 @@ const styles = StyleSheet.create({
   featureTitle: {
     color: colors.text,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
   },
   featureDescription: {
     color: colors.muted,
