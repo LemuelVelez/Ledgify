@@ -16,6 +16,7 @@ type CheckoutInput struct {
  Period
  AmountCentavos int64 `json:"amountCentavos"`
  ClientOpID string `json:"clientOpId"`
+ ReturnMode string `json:"returnMode,omitempty"`
 }
 type Checkout struct {
  ID string `json:"id"`
@@ -34,6 +35,7 @@ func(s Service) Checkout(ctx context.Context,u auth.User,id string)(Checkout,err
  c,e:=scanCheckout(s.Auth.DB.QueryRow(ctx,`SELECT `+checkoutCols+` FROM checkout_sessions c JOIN payments p ON p.id=c.payment_id JOIN users u ON u.id=p.payer_id WHERE c.id=$1 AND p.payer_id=$2 AND u.institution_id=$3`,id,u.ID,u.InstitutionID));return c,Translate(e)
 }
 func(s Service) CreateCheckout(ctx context.Context,u auth.User,session string,in CheckoutInput)(c Checkout,err error){
+ if in.ReturnMode!=""&&in.ReturnMode!="browser"{return c,Bad("Invalid checkout return mode")}
  if !ValidID(in.FeeID)||!ValidID(in.ClientOpID)||!ValidAmount(in.AmountCentavos){return c,Bad("Invalid fee, amount or client operation ID")};if err=in.Period.Validate();err!=nil{return}
  var name string;var created bool
  err=s.write(ctx,u,session,"checkout.create",func(tx pgx.Tx)error{
@@ -50,7 +52,8 @@ func(s Service) CreateCheckout(ctx context.Context,u auth.User,session string,in
  // Never retry a creation request automatically. If its outcome is uncertain,
  // retain the pending reservation for reconciliation rather than charging twice.
  cfg:=s.Auth.Config;client:=paymongo.Client{Key:cfg.PayMongoKey}
- remote,e:=client.Create(ctx,name,c.ReferenceNumber,cfg.PublicAPIURL+"/v1/pay/return?checkoutId="+c.ID,c.AmountCentavos,cfg.PayMongoMethods)
+ returnURL:=cfg.PublicAPIURL+"/v1/pay/return?checkoutId="+c.ID;if in.ReturnMode=="browser"{returnURL+="&mode=browser"}
+ remote,e:=client.Create(ctx,name,c.ReferenceNumber,returnURL,c.AmountCentavos,cfg.PayMongoMethods)
  saveCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
  if e!=nil{var he *paymongo.HTTPError;if errors.As(e,&he)&&(he.Status==400||he.Status==401||he.Status==403||he.Status==422){if _,saveErr:=s.Auth.DB.Exec(saveCtx,`UPDATE checkout_sessions SET status='failed',updated_at=now() WHERE id=$1 AND status='pending' AND provider_session_id IS NULL`,c.ID);saveErr!=nil{return c,saveErr}};return c,&Error{502,"checkout_unavailable","Checkout creation could not be confirmed. Check checkout status before trying again."}}
  if remote.Attributes.Live!=nil&&*remote.Attributes.Live!=cfg.PayMongoLive{return c,errors.New("provider mode mismatch")}

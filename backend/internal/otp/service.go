@@ -75,6 +75,16 @@ func(s Service) LockActor(ctx context.Context,tx pgx.Tx,u auth.User,session stri
 func(a actor) channels(now time.Time)[]string{
  out:=[]string{};if a.Phone!=""&&(a.PhoneChanged==nil||!now.Before(a.PhoneChanged.Add(24*time.Hour))){out=append(out,"sms")};if a.Email!=""&&(a.EmailChanged==nil||!now.Before(a.EmailChanged.Add(24*time.Hour))){out=append(out,"email")};return out
 }
+type DeliveryChannel struct{Channel string `json:"channel"`;MaskedDestination string `json:"maskedDestination"`}
+func(s Service) available(a actor,now time.Time)[]string{
+ out:=[]string{};for _,c:=range a.channels(now){if c=="sms"&&s.Auth.Config.MySMSBaseURL!=""&&s.Auth.Config.MySMSAPIKey!=""{out=append(out,c)};if c=="email"&&s.Auth.Config.SMTPHost!=""&&s.Auth.Config.SMTPFrom!=""&&s.Auth.Config.SMTPUsername!=""&&s.Auth.Config.SMTPPassword!=""{out=append(out,c)}};return out
+}
+func(s Service) Channels(ctx context.Context,u auth.User,session string)([]DeliveryChannel,error){
+ tx,e:=s.Auth.DB.Begin(ctx);if e!=nil{return nil,e};defer tx.Rollback(context.Background())
+ a,e:=s.LockActor(ctx,tx,u,session);if e!=nil{return nil,e};out:=[]DeliveryChannel{}
+ for _,c:=range s.available(a,time.Now()){destination:=maskEmail(a.Email);if c=="sms"{destination=sms.MaskPhone(a.Phone)};out=append(out,DeliveryChannel{Channel:c,MaskedDestination:destination})}
+ if e=tx.Commit(ctx);e!=nil{return nil,e};return out,nil
+}
 func maskEmail(v string)string{local,domain,ok:=strings.Cut(v,"@");if !ok||local==""{return "••••"};return string([]rune(local)[0])+"•••@"+domain}
 func has(xs []string,v string)bool{for _,x:=range xs{if x==v{return true}};return false}
 func(s Service) digest(user,session,id string,b Binding)([]byte,[]byte,error){
@@ -83,7 +93,7 @@ func(s Service) digest(user,session,id string,b Binding)([]byte,[]byte,error){
 }
 func(s Service) codeDigest(id,code string,binding []byte)[]byte{mac:=hmac.New(sha256.New,s.Auth.Config.OTPKey);mac.Write([]byte("code\x00"+id+"\x00"+code+"\x00"));mac.Write(binding);return mac.Sum(nil)}
 func(s Service) issue(ctx context.Context,tx pgx.Tx,a actor,session string,b Binding,channel string)(Challenge,error){
- var out Challenge;now:=time.Now().UTC();out.Channels=a.channels(now)
+ var out Challenge;now:=time.Now().UTC();out.Channels=s.available(a,now)
  if !has(out.Channels,channel){return out,ledger.Bad("Selected contact channel is unavailable or was changed within the last 24 hours")}
  var count int;if e:=tx.QueryRow(ctx,`SELECT count(*) FROM otp_challenges WHERE user_id=$1 AND created_at>now()-interval '1 hour'`,a.ID).Scan(&count);e!=nil{return out,e};if count>=5{return out,&ledger.Error{Status:429,Code:"otp_rate_limit",Message:"A maximum of five codes may be requested per hour"}}
  if e:=tx.QueryRow(ctx,`SELECT gen_random_uuid()::text`).Scan(&out.ID);e!=nil{return out,e}
@@ -144,7 +154,7 @@ func(s Service) Resend(ctx context.Context,u auth.User,session,id,channel string
 // No provider network call should occur inside the callback.
 func(s Service) Confirm(ctx context.Context,u auth.User,session,id,code string,apply func(pgx.Tx,Binding)error)error{
  tx,e:=s.Auth.DB.Begin(ctx);if e!=nil{return e};defer tx.Rollback(context.Background());a,e:=s.LockActor(ctx,tx,u,session);if e!=nil{return e}
- c,b,e:=s.load(ctx,tx,a,session,id);if e!=nil{return e};if !has(a.channels(time.Now()),c.Channel){return ledger.Forbidden()}
+ c,b,e:=s.load(ctx,tx,a,session,id);if e!=nil{return e};if !has(s.available(a,time.Now()),c.Channel){return ledger.Forbidden()}
  valid:=len(code)==6;for _,r:=range code{if r<'0'||r>'9'{valid=false}}
  if !valid||!hmac.Equal(s.codeDigest(id,code,c.Hash),c.Code){
   status:="pending";if c.Attempts+1>=5{status="failed"}

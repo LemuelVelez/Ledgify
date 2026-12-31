@@ -27,6 +27,11 @@ func publicCheckoutRoutes(r chi.Router,a auth.Service){
   id:=r.URL.Query().Get("checkoutId");if !ledger.ValidID(id){fail(w,400,"invalid_checkout","Invalid checkout ID");return}
   // Browser navigation is never a payment confirmation.
   result:="returned";if r.URL.Query().Get("result")=="cancel"{result="cancelled"}
+  if r.URL.Query().Get("mode")=="browser"{
+   w.Header().Set("Content-Type","text/html; charset=utf-8")
+   // No script, user data or payment assertion is present in the return page.
+   _,_=io.WriteString(w,`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ledgify checkout return</title></head><body><main><h1>Return to Ledgify</h1><p>You have returned from the payment provider. This page does not confirm a payment.</p><p>Close this tab and return to your original Ledgify tab. Refresh the checkout status there.</p></main></body></html>`);return
+  }
   q:=url.Values{"checkoutId":{id},"result":{result}}
   http.Redirect(w,r,a.Config.AppDeepLink+"checkout-result?"+q.Encode(),http.StatusSeeOther)
  })

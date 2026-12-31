@@ -94,6 +94,27 @@ func(s Service) Callback(ctx context.Context,id string,raw []byte)error{
  if !paymongo.ValidTransferID(providerID){return ledger.Bad("Missing transfer ID")};t,e:=s.client().RetrieveTransfer(ctx,providerID);if e!=nil{return unavailable()};return s.applyTransfer(ctx,p,t)
 }
 func(s Service) Run(ctx context.Context){ticker:=time.NewTicker(time.Minute);defer ticker.Stop();for{if e:=s.reconcile(ctx);e!=nil&&ctx.Err()==nil{slog.Warn("payout reconciliation deferred")};select{case <-ctx.Done():return;case <-ticker.C:}}}
+// reconcileOne only reads the provider. It never resends a payout or releases
+// a hold because a lookup did not find a transfer.
+func(s Service) reconcileOne(ctx context.Context,p Payout)error{
+ if p.Status!="pending"{return nil}
+ if p.started==nil{return errors.New("submission not confirmed")}
+ var t paymongo.Transfer;var e error
+ if p.TransferID!=""{t,e=s.client().RetrieveTransfer(ctx,p.TransferID)}else{t,e=s.client().FindTransferByReference(ctx,p.Reference)}
+ if e!=nil{return e};return s.applyTransfer(ctx,p,t)
+}
+// ReconcilePayout permits staff to refresh the accounting of a payout they
+// can already read. The caller cannot provide an ID, amount or status from
+// PayMongo, and this endpoint cannot initiate a transfer.
+func(s Service) ReconcilePayout(ctx context.Context,u auth.User,id string)(Payout,error){
+ if !ledger.ValidID(id){return Payout{},ledger.Bad("Invalid payout ID")}
+ p,e:=scanPayout(s.Auth.DB.QueryRow(ctx,`SELECT `+payoutFields+payoutJoin+`WHERE p.id=$1 AND p.institution_id=$2 AND ($3='admin' OR p.beneficiary='school')`,id,u.InstitutionID,u.Role));if e!=nil{return p,ledger.Translate(e)}
+ if !canRead(u,p.Beneficiary){return Payout{},ledger.Forbidden()}
+ if p.Status!="pending"{return p,nil}
+ if p.started==nil||time.Since(*p.started)<time.Minute{return p,ledger.Conflict("Submission is not yet confirmed. Check again later; do not resend.")}
+ if e=s.reconcileOne(ctx,p);e!=nil{s.markUnknown(p.ID);return p,&ledger.Error{Status:503,Code:"reconciliation_required",Message:"Transfer is not yet verifiable. The balance hold remains; contact PayMongo using the payout reference if it persists."}}
+ return byID(ctx,s.Auth.DB,p.ID)
+}
 func(s Service) reconcile(ctx context.Context)error{
- rows,e:=s.Auth.DB.Query(ctx,`SELECT `+payoutFields+payoutJoin+`WHERE p.status='pending' AND p.provider_transfer_id IS NOT NULL AND p.updated_at<now()-interval '1 minute' ORDER BY p.updated_at,p.id LIMIT 50`);if e!=nil{return e};var batch []Payout;for rows.Next(){p,e:=scanPayout(rows);if e!=nil{rows.Close();return e};batch=append(batch,p)};e=rows.Err();rows.Close();if e!=nil{return e};for _,p:=range batch{if ctx.Err()!=nil{return ctx.Err()};work,cancel:=context.WithTimeout(ctx,20*time.Second);t,e:=s.client().RetrieveTransfer(work,p.TransferID);if e==nil{e=s.applyTransfer(work,p,t)};cancel();if e!=nil{s.markUnknown(p.ID)}};return nil
+ rows,e:=s.Auth.DB.Query(ctx,`SELECT `+payoutFields+payoutJoin+`WHERE p.status='pending' AND p.updated_at<now()-interval '1 minute' ORDER BY p.updated_at,p.id LIMIT 50`);if e!=nil{return e};var batch []Payout;for rows.Next(){p,e:=scanPayout(rows);if e!=nil{rows.Close();return e};batch=append(batch,p)};e=rows.Err();rows.Close();if e!=nil{return e};for _,p:=range batch{if ctx.Err()!=nil{return ctx.Err()};work,cancel:=context.WithTimeout(ctx,25*time.Second);e:=s.reconcileOne(work,p);cancel();if e!=nil{s.markUnknown(p.ID)}};return nil
 }

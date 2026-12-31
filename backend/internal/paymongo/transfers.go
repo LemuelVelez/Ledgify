@@ -5,6 +5,7 @@ import (
  "encoding/json"
  "errors"
  "net/http"
+ "net/url"
  "strings"
 )
 
@@ -45,4 +46,18 @@ func(c Client) CreateTransfer(ctx context.Context,in TransferInput)(Transfer,err
 }
 func(c Client) RetrieveTransfer(ctx context.Context,id string)(Transfer,error){
  if !ValidTransferID(id){return Transfer{},errors.New("invalid transfer ID")};var out struct{Data Transfer `json:"data"`};e:=c.request(ctx,http.MethodGet,"/v2/transfers/"+id,nil,&out);if e==nil&&out.Data.ID!=id{e=errors.New("transfer ID mismatch")};return out.Data,e
+}
+
+// FindTransferByReference uses PayMongo's documented reference_number filter.
+// A missing or non-unique result is never evidence that funds were not sent.
+func(c Client) FindTransferByReference(ctx context.Context,reference string)(Transfer,error){
+ if reference==""||len(reference)>128{return Transfer{},errors.New("invalid transfer reference")}
+ q:=url.Values{"reference_number":{reference},"limit":{"2"}}
+ var raw json.RawMessage
+ if e:=c.request(ctx,http.MethodGet,"/v2/transfers?"+q.Encode(),nil,&raw);e!=nil{return Transfer{},e}
+ var rows []Transfer
+ if e:=json.Unmarshal(raw,&rows);e!=nil{var envelope struct{Data []Transfer `json:"data"`};if e=json.Unmarshal(raw,&envelope);e!=nil{return Transfer{},e};rows=envelope.Data}
+ if len(rows)!=1||rows[0].Reference!=reference||!ValidTransferID(rows[0].ID){return Transfer{},errors.New("transfer reference not uniquely resolved")}
+ // Retrieve the canonical individual transfer rather than using the list item.
+ return c.RetrieveTransfer(ctx,rows[0].ID)
 }

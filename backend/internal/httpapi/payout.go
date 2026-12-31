@@ -13,6 +13,7 @@ func payoutRoutes(r chi.Router,a auth.Service){
  s:=payout.Service{Auth:a};actor:=func(r *http.Request)identity{return r.Context().Value(identityKey{}).(identity)}
  r.With(Require("payouts.read")).Get("/payouts/summary",func(w http.ResponseWriter,r *http.Request){v,e:=s.Summary(r.Context(),actor(r).User);ledgerResult(w,200,v,e)})
  r.With(Require("payouts.read")).Get("/payouts",func(w http.ResponseWriter,r *http.Request){p,e:=pageFrom(r);if e!=nil{ledgerResult(w,200,nil,e);return};v,e:=s.List(r.Context(),actor(r).User,p);ledgerResult(w,200,v,e)})
+ r.With(Require("payouts.read")).Post("/payouts/{id}/reconcile",func(w http.ResponseWriter,r *http.Request){i:=actor(r);if !limit(w,r,a,"payout-reconcile:user:"+i.User.ID){return};v,e:=s.ReconcilePayout(r.Context(),i.User,chi.URLParam(r,"id"));ledgerResult(w,200,v,e)})
  r.With(Require("payouts.read")).Get("/payout-institutions",func(w http.ResponseWriter,r *http.Request){v,e:=s.Institutions(r.Context(),actor(r).User);ledgerResult(w,200,v,e)})
  r.With(Require("payouts.read")).Get("/payout-accounts/{beneficiary}",func(w http.ResponseWriter,r *http.Request){v,e:=s.Accounts(r.Context(),actor(r).User,chi.URLParam(r,"beneficiary"));ledgerResult(w,200,v,e)})
  r.With(Require("payouts.write")).Put("/payout-accounts/{beneficiary}",func(w http.ResponseWriter,r *http.Request){

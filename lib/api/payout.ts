@@ -1,5 +1,6 @@
 export type Beneficiary="platform"|"school";
 export type Channel="sms"|"email";
+export type DeliveryChannel={channel:Channel;maskedDestination:string};
 export type Challenge={challengeId:string;channel:Channel;maskedDestination:string;expiresAt:string;resendAt:string;availableChannels:Channel[]};
 export type Account={id:string;beneficiary:Beneficiary;type:"bank"|"ewallet";institutionName:string;bic:string;accountName:string;lastFour:string;status:"active"|"pending";version:number;updatedAt:string};
 export type Summary={balances:{beneficiary:Beneficiary;availableCentavos:number;canWithdraw:boolean}[];transferFeeCentavos:number;enabled:boolean;disabledReason?:string};
