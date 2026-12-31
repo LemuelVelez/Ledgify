@@ -99,7 +99,8 @@ export const PAYMENT_STATUS_OPTIONS: SelectOption[] = [
 
 export const PAYMENT_METHOD_OPTIONS: SelectOption[] = [
   { label: "Cash", value: "cash" },
-  { label: "PayMongo", value: "paymongo" },
+  { label: "Xendit", value: "xendit" },
+  { label: "PayMongo (legacy)", value: "paymongo" },
 ];
 
 export const TUTORIAL_COURSES = ["Reading Comprehension & Writing", "Numeracy Skills", "Mathematics"];

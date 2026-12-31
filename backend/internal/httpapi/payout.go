@@ -2,11 +2,13 @@ package httpapi
 
 import (
  "io"
+ "encoding/json"
  "net/http"
 
  "ledgify/backend/internal/auth"
  "ledgify/backend/internal/ledger"
  "ledgify/backend/internal/payout"
+ "ledgify/backend/internal/xendit"
  "github.com/go-chi/chi/v5"
 )
 func payoutRoutes(r chi.Router,a auth.Service){
@@ -29,4 +31,10 @@ func payoutRoutes(r chi.Router,a auth.Service){
  r.With(Require("payouts.write")).Post("/payouts/prepare",func(w http.ResponseWriter,r *http.Request){var b payout.PrepareInput;if !decode(w,r,&b){return};i:=actor(r);v,e:=s.Prepare(r.Context(),i.User,i.Session,b);ledgerResult(w,200,v,e)})
  r.With(Require("payouts.write")).Post("/payouts/confirm",func(w http.ResponseWriter,r *http.Request){var b struct{ClientOpID string `json:"clientOpId"`;ChallengeID string `json:"challengeId"`;Code string `json:"code"`};if !decode(w,r,&b){return};i:=actor(r);v,e:=s.Confirm(r.Context(),i.User,i.Session,b.ClientOpID,b.ChallengeID,b.Code);ledgerResult(w,200,v,e)})
 }
-func publicPayoutRoutes(r chi.Router,a auth.Service){s:=payout.Service{Auth:a};r.Post("/webhooks/paymongo/transfers/{payoutId}",func(w http.ResponseWriter,r *http.Request){raw,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,65536));if e!=nil{fail(w,400,"invalid_body","Invalid callback");return};if !limit(w,r,a,"payout-callback:ip:"+requestIP(r,a.Config.TrustedProxies)){return};e=s.Callback(r.Context(),chi.URLParam(r,"payoutId"),raw);ledgerResult(w,200,map[string]bool{"received":true},e)})}
+func publicPayoutRoutes(r chi.Router,a auth.Service){s:=payout.Service{Auth:a};r.Post("/webhooks/xendit/payouts",func(w http.ResponseWriter,r *http.Request){
+ if !xendit.VerifyToken(r.Header.Get("x-callback-token"),a.Config.XenditWebhookToken){fail(w,401,"invalid_token","Invalid webhook token");return}
+ raw,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,2<<20));if e!=nil{fail(w,400,"invalid_body","Invalid webhook body");return}
+ var event struct{Type string `json:"event"`;Data struct{ID string `json:"id"`;Reference string `json:"reference_id"`} `json:"data"`};if json.Unmarshal(raw,&event)!=nil||event.Type==""{fail(w,400,"invalid_event","Invalid webhook event");return}
+ switch event.Type{case "payout.succeeded","payout.failed","payout.reversed":default:w.WriteHeader(204);return};if !xendit.ValidPayout(event.Data.ID)||event.Data.Reference==""{fail(w,400,"invalid_event","Invalid webhook event");return}
+ if e=s.Callback(r.Context(),event.Data.Reference,event.Data.ID);e!=nil{ledgerResult(w,200,nil,e);return};w.WriteHeader(204)
+})}

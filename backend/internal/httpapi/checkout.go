@@ -4,11 +4,12 @@ import (
  "io"
  "net/http"
  "net/url"
- "time"
+ "encoding/json"
+ "errors"
 
  "ledgify/backend/internal/auth"
  "ledgify/backend/internal/ledger"
- "ledgify/backend/internal/paymongo"
+ "ledgify/backend/internal/xendit"
  "github.com/go-chi/chi/v5"
 )
 func checkoutRoutes(r chi.Router,a auth.Service){
@@ -35,12 +36,12 @@ func publicCheckoutRoutes(r chi.Router,a auth.Service){
   q:=url.Values{"checkoutId":{id},"result":{result}}
   http.Redirect(w,r,a.Config.AppDeepLink+"checkout-result?"+q.Encode(),http.StatusSeeOther)
  })
- r.Post("/webhooks/paymongo",func(w http.ResponseWriter,r *http.Request){
+ r.Post("/webhooks/xendit/sessions",func(w http.ResponseWriter,r *http.Request){
+  if !xendit.VerifyToken(r.Header.Get("x-callback-token"),a.Config.XenditWebhookToken){fail(w,401,"invalid_token","Invalid webhook token");return}
   raw,e:=io.ReadAll(http.MaxBytesReader(w,r.Body,2<<20));if e!=nil{fail(w,400,"invalid_body","Invalid webhook body");return}
-  if !paymongo.VerifySignature(r.Header.Get("Paymongo-Signature"),raw,a.Config.PayMongoWebhookSecret,a.Config.PayMongoLive,time.Now()){fail(w,401,"invalid_signature","Invalid webhook signature");return}
-  event,e:=paymongo.ParseEvent(raw);if e!=nil{fail(w,400,"invalid_event","Invalid webhook event");return}
-  if event.Live!=nil&&*event.Live!=a.Config.PayMongoLive{fail(w,400,"invalid_event","Provider mode mismatch");return}
-  if event.Type!="checkout_session.payment.paid"{w.WriteHeader(204);return}
-  _,e=s.SettleCheckout(r.Context(),event.Session,event.ID);if e!=nil{ledgerResult(w,200,nil,e);return};w.WriteHeader(204)
+  var event struct{Type string `json:"event"`; Data struct{ID string `json:"payment_session_id"`; Reference string `json:"reference_id"`} `json:"data"`};if json.Unmarshal(raw,&event)!=nil||event.Type==""{fail(w,400,"invalid_event","Invalid webhook event");return}
+  if event.Type!="payment_session.completed"&&event.Type!="payment_session.expired"{w.WriteHeader(204);return}
+  if !xendit.ValidSession(event.Data.ID)||event.Data.Reference==""{fail(w,400,"invalid_event","Invalid webhook event");return}
+  remote,e:=s.GatherCheckout(r.Context(),event.Data.ID,event.Data.Reference);if e==nil{_,e=s.SettleCheckout(r.Context(),remote,event.Type)};if e!=nil{var le *ledger.Error;if errors.As(e,&le)&&le.Status==404{w.WriteHeader(204);return};ledgerResult(w,200,nil,e);return};w.WriteHeader(204)
  })
 }

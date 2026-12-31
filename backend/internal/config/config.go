@@ -28,11 +28,11 @@ type Config struct {
 	TrustedProxies []*net.IPNet
 	AccessTTL, RefreshTTL time.Duration
 	DataKey, LookupKey []byte
- PayMongoKey, PayMongoWebhookSecret string
- PayMongoLive, CommissionAppliesToCash bool
- PayMongoMethods []string
+ XenditKey, XenditWebhookToken string
+ XenditLive, CommissionAppliesToCash bool
+ XenditChannels []string
  CommissionBPS int
- WalletAccountNumber string
+ XenditPayoutsEnabled bool
  TransferFee int64
  MySMSBaseURL, MySMSAPIKey, MySMSWebhookSecret, MySMSDeviceID string
  MySMSSIMSlot *int
@@ -108,7 +108,7 @@ func Load() (Config, error) {
  port, err := strconv.Atoi(c.Port); if err != nil || port < 1 || port > 65535 { return c, invalid("PORT") }
  if len(c.JWTSecret) < 64 { return c, invalid("JWT_SECRET") }
 	api, err := url.Parse(c.PublicAPIURL)
-	if err != nil || api.Host == "" || api.User != nil || api.RawQuery != "" || api.Fragment != "" || (api.Path != "" && api.Path != "/") || (api.Scheme != "https" && (c.Environment == "production" || api.Scheme != "http")) { return c, invalid("PUBLIC_API_URL") }
+	if err != nil || api.Host == "" || api.User != nil || api.RawQuery != "" || api.Fragment != "" || (api.Path != "" && api.Path != "/") || api.Scheme != "https" { return c, invalid("PUBLIC_API_URL") }
 	c.PublicAPIURL = strings.TrimRight(c.PublicAPIURL, "/")
 	if c.AppDeepLink != "ledgify://" { return c, invalid("APP_DEEP_LINK") }
 	for _, p := range []struct{ name string; dst *time.Duration; max time.Duration }{
@@ -136,12 +136,12 @@ func Load() (Config, error) {
    c.TrustedProxies = append(c.TrustedProxies, network)
   }
  }
- for _,p:=range []struct{name string;dst *string}{{"PAYMONGO_SECRET_KEY",&c.PayMongoKey},{"PAYMONGO_WEBHOOK_SECRET",&c.PayMongoWebhookSecret}}{v,e:=required(p.name);if e!=nil{return c,e};*p.dst=v}
- for _,p:=range []struct{name string;dst *bool}{{"PAYMONGO_LIVE_MODE",&c.PayMongoLive},{"COMMISSION_APPLIES_TO_CASH",&c.CommissionAppliesToCash}}{v,e:=required(p.name);if e!=nil{return c,e};b,e:=strconv.ParseBool(v);if e!=nil{return c,invalid(p.name)};*p.dst=b}
- prefix:="sk_test_";if c.PayMongoLive{prefix="sk_live_"};if !strings.HasPrefix(c.PayMongoKey,prefix){return c,invalid("PAYMONGO_SECRET_KEY mode")}
- methods,e:=required("PAYMONGO_PAYMENT_METHODS");if e!=nil{return c,e};seen:=map[string]bool{};for _,m:=range strings.Split(methods,","){m=strings.TrimSpace(m);if m==""||seen[m]{return c,invalid("PAYMONGO_PAYMENT_METHODS")};seen[m]=true;c.PayMongoMethods=append(c.PayMongoMethods,m)}
+ for _,p:=range []struct{name string;dst *string}{{"XENDIT_SECRET_KEY",&c.XenditKey},{"XENDIT_WEBHOOK_TOKEN",&c.XenditWebhookToken}}{v,e:=required(p.name);if e!=nil{return c,e};*p.dst=v}
+ for _,p:=range []struct{name string;dst *bool}{{"XENDIT_LIVE_MODE",&c.XenditLive},{"COMMISSION_APPLIES_TO_CASH",&c.CommissionAppliesToCash}}{v,e:=required(p.name);if e!=nil{return c,e};b,e:=strconv.ParseBool(v);if e!=nil{return c,invalid(p.name)};*p.dst=b}
+ prefix:="xnd_development_";if c.XenditLive{prefix="xnd_production_"};if !strings.HasPrefix(c.XenditKey,prefix){return c,invalid("XENDIT_SECRET_KEY mode")}
+ methods,e:=required("XENDIT_PAYMENT_CHANNELS");if e!=nil{return c,e};seen:=map[string]bool{};for _,m:=range strings.Split(methods,","){m=strings.TrimSpace(m);if m==""||seen[m]{return c,invalid("XENDIT_PAYMENT_CHANNELS")};seen[m]=true;c.XenditChannels=append(c.XenditChannels,m)}
  rate,e:=required("PLATFORM_COMMISSION_BPS");if e!=nil{return c,e};c.CommissionBPS,e=strconv.Atoi(rate);if e!=nil||c.CommissionBPS<0||c.CommissionBPS>10000{return c,invalid("PLATFORM_COMMISSION_BPS")}
- c.WalletAccountNumber=strings.TrimSpace(os.Getenv("PAYMONGO_WALLET_ACCOUNT_NUMBER"));if strings.Contains(c.WalletAccountNumber,"CHANGE_ME"){return c,invalid("PAYMONGO_WALLET_ACCOUNT_NUMBER")}
+ c.XenditPayoutsEnabled=true;if v:=strings.TrimSpace(os.Getenv("XENDIT_PAYOUTS_ENABLED"));v!=""{c.XenditPayoutsEnabled,e=strconv.ParseBool(v);if e!=nil{return c,invalid("XENDIT_PAYOUTS_ENABLED")}}
  fee,e:=required("PAYOUT_TRANSFER_FEE_CENTAVOS");if e!=nil{return c,e};c.TransferFee,e=strconv.ParseInt(fee,10,64);if e!=nil||c.TransferFee<0||c.TransferFee>=5000000{return c,invalid("PAYOUT_TRANSFER_FEE_CENTAVOS")}
  if e=loadNotifications(&c);e!=nil{return c,e}
  if e=loadFCM(&c);e!=nil{return c,e}

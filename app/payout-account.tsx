@@ -9,6 +9,7 @@ import { useAuthenticatedLedger } from "@/providers/LedgerProvider";
 import { allows } from "@/constants/permissions";
 import type { Account, Beneficiary, Channel, Challenge, Institution } from "@/lib/api/payout";
 import { useOtpChannels } from "@/lib/api/use-otp-channels";
+import { formatCurrency } from "@/utils/ledger";
 import { spacing } from "@/constants/theme";
 
 export default function PayoutAccount() {
@@ -45,7 +46,7 @@ function Workspace() {
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [type, setType] = useState<"bank" | "ewallet">("bank");
   const [query, setQuery] = useState("");
-  const [bic, setBic] = useState("");
+  const [channelCode, setChannelCode] = useState("");
   const [name, setName] = useState("");
   const [number, setNumber] = useState("");
   const [password, setPassword] = useState("");
@@ -56,9 +57,9 @@ function Workspace() {
   const { channel, setChannel, channelOptions, channelAvailable, refreshChannels } = useOtpChannels(api);
   const lock = useRef(false);
   const pending = accounts.find(a => a.status === "pending");
-  const selected = institutions.find(i => i.bic === bic && i.type === type && i.selectable);
+  const selected = institutions.find(i => i.channelCode === channelCode && i.type === type && i.selectable);
   const search = query.trim().toLowerCase();
-  const matching = institutions.filter(i => i.type === type && i.selectable && (i.bic === bic || !search || `${i.name} ${i.bic}`.toLowerCase().includes(search)));
+  const matching = institutions.filter(i => i.type === type && i.selectable && (i.channelCode === channelCode || !search || `${i.name} ${i.channelCode}`.toLowerCase().includes(search)));
   const unavailable = institutions.filter(i => !i.selectable && (i.type === type || i.type === "unknown"));
 
   const load = useCallback(async () => {
@@ -71,11 +72,11 @@ function Workspace() {
       if (canEdit) {
         const rows = await api.call<Institution[]>("/payout-institutions");
         setInstitutions(rows);
-        setBic(previous => rows.some(i => i.bic === previous && i.selectable) ? previous : "");
+        setChannelCode(previous => rows.some(i => i.channelCode === previous && i.selectable) ? previous : "");
       }
     } catch (e) {
       setInstitutions([]);
-      setBic("");
+      setChannelCode("");
       setError(errorMessage(e));
     } finally { setBusy(false); }
   }, [api, canEdit, canApprove, online, path, refreshChannels]);
@@ -97,7 +98,7 @@ function Workspace() {
       } else if (canEdit) {
         if (!selected || !name.trim()) throw new Error("Select an available institution and enter the account holder's name.");
         const accountNumber = normalizeNumber(selected, number);
-        setChallenge(await api.call<Challenge>(path, "PUT", { bic: selected.bic, accountName: name.trim(), accountNumber, password, channel }));
+        setChallenge(await api.call<Challenge>(path, "PUT", { channelCode: selected.channelCode, accountName: name.trim(), accountNumber, password, channel }));
         setNumber("");
       } else throw new Error("Not authorized.");
     } catch (e) { setError(errorMessage(e)); }
@@ -107,13 +108,13 @@ function Workspace() {
     const a = await api.call<Account>(canApprove ? `${path}/approve` : path, canApprove ? "POST" : "PUT", { challengeId: id, code });
     setChallenge(null);
     setNotice(`Account ending ${a.lastFour}: ${a.status}.`);
-    setName(""); setNumber(""); setBic("");
+    setName(""); setNumber(""); setChannelCode("");
     await load();
   };
 
   return <ScreenShell back title="Payout account" subtitle={`${b} beneficiary`} currentRole={currentUser.role}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.lg }}>
-      {accounts.map(a => <Card key={a.id}><Copy strong>{a.status} · {a.institutionName}</Copy><Copy>{a.accountName} · ending {a.lastFour}</Copy><Copy>{a.type} · {a.bic}</Copy></Card>)}
+      {accounts.map(a => <Card key={a.id}><Copy strong>{a.status} · {a.institutionName}</Copy><Copy>{a.accountName} · ending {a.lastFour}</Copy><Copy>{a.type} · {a.channelCode}</Copy></Card>)}
       {!accounts.length && !busy ? <Copy>No payout account configured.</Copy> : null}
       {!online ? <Copy error>Connect to the internet to manage payout accounts.</Copy> : null}
       {notice ? <Copy>{notice}</Copy> : null}
@@ -121,13 +122,13 @@ function Workspace() {
       {challenge ? <OtpConfirmation challenge={challenge} onChallenge={setChallenge} onConfirm={confirm} onCancel={() => setChallenge(null)} /> : canEdit || (canApprove && pending) ? <Card>
         <Copy strong>{canApprove ? "Approve pending school account" : "Submit payout account"}</Copy>
         {canEdit ? <>
-          <DropdownField label="Account type" value={type} options={[{ label: "Bank accounts", value: "bank" }, { label: "E-wallets", value: "ewallet" }]} onChange={v => { setType(v as typeof type); setBic(""); setNumber(""); setQuery(""); }} />
-          <Field label="Search institution by name or BIC" value={query} onChangeText={setQuery} autoCapitalize="none" />
-          <DropdownField label={type === "ewallet" ? "Select e-wallet" : "Select bank"} value={bic} options={matching.map(i => ({ value: i.bic, label: `${i.name} · ${i.bic}` }))} onChange={v => { setBic(v); setNumber(""); }} />
+          <DropdownField label="Account type" value={type} options={[{ label: "Bank accounts", value: "bank" }, { label: "E-wallets", value: "ewallet" }]} onChange={v => { setType(v as typeof type); setChannelCode(""); setNumber(""); setQuery(""); }} />
+          <Field label="Search institution by name or channel code" value={query} onChangeText={setQuery} autoCapitalize="none" />
+          <DropdownField label={type === "ewallet" ? "Select e-wallet" : "Select bank"} value={channelCode} options={matching.map(i => ({ value: i.channelCode, label: `${i.name} · ${i.channelCode}` }))} onChange={v => { setChannelCode(v); setNumber(""); }} />
           {!matching.length ? <Copy>{busy ? "Loading available institutions…" : "No supported institutions match your search."}</Copy> : null}
-          {selected ? <Copy>Supported transfer networks: {selected.rails.map(r => r === "instapay" ? "InstaPay" : "PESONet").join(", ")}</Copy> : null}
+          {selected ? <Copy>Transfer limits: {formatCurrency(selected.minCentavos)} – {formatCurrency(selected.maxCentavos)} · Increment: {formatCurrency(selected.incrementCentavos)}</Copy> : null}
           {unavailable.length ? <Copy>{unavailable.length} additional institutions cannot be selected because their account format or classification is not established.</Copy> : null}
-          <Field label="Account holder name" value={name} onChangeText={setName} autoComplete="name" />
+          <Field label="Account holder name" value={name} onChangeText={setName} autoComplete="name" maxLength={100} />
           <Field label={selected?.accountFormat === "ph_mobile_local" ? "Registered mobile number" : "Account number"} value={number} onChangeText={setNumber} keyboardType={selected?.accountFormat === "ph_mobile_local" ? "phone-pad" : "number-pad"} secureTextEntry editable={!!selected} placeholder={selected?.accountFormat === "ph_mobile_local" ? "09XXXXXXXXX or +639XXXXXXXXX" : selected?.accountFormat === "maya_bank_12" ? "12-digit Maya Bank account" : "Include leading zeroes"} />
         </> : <Copy>Approve only after independently verifying the school's account ending {pending?.lastFour}.</Copy>}
         <Field label="Your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />

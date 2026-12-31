@@ -4,6 +4,6 @@ export type Checkout=Period&{id:string;paymentId:string;feeId:string;amountCenta
 
 export function safeCheckoutUrl(value: string): string {
   const url = new URL(value);
-  if (url.protocol !== "https:" || url.hostname !== "checkout.paymongo.com" || url.port || url.username || url.password) throw new Error("Unexpected checkout destination.");
+  if (url.protocol !== "https:" || !["checkout.xendit.co", "xen.to", "checkout-staging.xendit.co", "dev.xen.to"].includes(url.hostname) || url.port || url.username || url.password) throw new Error("Unexpected checkout destination.");
   return url.href;
 }

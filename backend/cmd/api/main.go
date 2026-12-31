@@ -38,7 +38,7 @@ func run(ctx context.Context)error{
  notificationService:=jobs.Service{Auth:s}
  go notificationService.Run(workerCtx)
  payoutService:=payout.Service{Auth:s}
- if c.WalletAccountNumber==""{slog.Warn("payouts disabled: PAYMONGO_WALLET_ACCOUNT_NUMBER is not configured")}else{go payoutService.Run(workerCtx)}
+ if !c.XenditPayoutsEnabled{slog.Warn("payouts disabled: XENDIT_PAYOUTS_ENABLED=false")}else{go payoutService.Run(workerCtx)}
  server:=&http.Server{Addr:":"+c.Port,Handler:httpapi.Router(s),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:30*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16384}
  done:=make(chan error,1);slog.Info("API listening","port",c.Port)
  go func(){done<-server.ListenAndServe()}()

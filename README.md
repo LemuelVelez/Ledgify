@@ -1,6 +1,6 @@
 # Ledgify
 
-School fee and collection management for JEWELS CHRISTIAN BAPTIST SCHOOL INC. The existing Expo SDK 54 application remains at the repository root. Go and PostgreSQL provide the authoritative ledger, authentication, synchronization, PayMongo integration, and notification processing.
+School fee and collection management for JEWELS CHRISTIAN BAPTIST SCHOOL INC. The existing Expo SDK 54 application remains at the repository root. Go and PostgreSQL provide the authoritative ledger, authentication, synchronization, Xendit integration, and notification processing.
 
 **Public API origin:** `https://ledgify.jrmsu-tc.tech` (HTTP must redirect to HTTPS). The mobile application uses the same origin with the `/v1` API prefix. There is one application container; PostgreSQL and MySMS are separately managed services. Expo/EAS distributes the mobile app independently of the backend.
 
@@ -25,9 +25,9 @@ openssl rand -hex 32
 openssl rand -base64 32
 ```
 
-Use the first result for `JWT_SECRET`. Store the AES and HMAC keys securely and retain them across deployments and database restores. Changing the data encryption key without a migration prevents access to existing encrypted data. Use a unique temporary bootstrap password at least 12 characters long. Use PayMongo test credentials and `PAYMONGO_LIVE_MODE=false` during development. Leave `PAYMONGO_WALLET_ACCOUNT_NUMBER` empty to disable withdrawals.
+Use the first result for `JWT_SECRET`. Store the AES and HMAC keys securely and retain them across deployments and database restores. Changing the data encryption key without a migration prevents access to existing encrypted data. Use a unique temporary bootstrap password at least 12 characters long. Use Xendit test credentials and `XENDIT_LIVE_MODE=false` during development. Payouts are enabled by default.
 
-For local development only, set `APP_ENV=development`, and point `DATABASE_URL` to your development PostgreSQL database. Set `PUBLIC_API_URL` and `EXPO_PUBLIC_API_URL` to the appropriate local origin; use the computer's reachable LAN address instead of `localhost` on a physical phone. PayMongo return URLs and external webhooks require a publicly accessible HTTPS endpoint, so use an HTTPS deployment for those flows. `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins, without trailing slashes. The local Expo web origin is typically `http://localhost:8081`; native apps do not need browser CORS origins. Leave `TRUSTED_PROXY_CIDRS` empty for a directly accessed development API.
+For local development only, set `APP_ENV=development`, and point `DATABASE_URL` to your development PostgreSQL database. Set `PUBLIC_API_URL` to a publicly accessible HTTPS endpoint for Xendit returns and external webhooks; set `EXPO_PUBLIC_API_URL` to the reachable API origin. `CORS_ALLOWED_ORIGINS` is a comma-separated list of exact browser origins, without trailing slashes. The local Expo web origin is typically `http://localhost:8081`; native apps do not need browser CORS origins. Leave `TRUSTED_PROXY_CIDRS` empty for a directly accessed development API.
 
 ### Database and API
 
@@ -84,33 +84,38 @@ The database and MySMS are not built by the Ledgify Dockerfile. The backend runs
 
 Coolify references: [Dockerfile deployments](https://coolify.io/docs/applications/builds/dockerfile), [runtime environment variables](https://coolify.io/docs/applications/configuration/environment-variables), [health checks](https://coolify.io/docs/applications/configuration/health-checks), and [domains](https://coolify.io/docs/core/networking/domains).
 
-## 3. PayMongo configuration
+## 3. Xendit configuration
 
-Use the same test/live mode for keys, webhooks, payment methods, and the selected wallet. Keep `PAYMONGO_LIVE_MODE=false` for integration work. Enable only payment channels approved for your account. The gateway receives integer centavos, never a client-provided commission or a client-controlled payment status.
+Use the matching Xendit test or live environment for keys, webhook subscriptions and enabled payment channels. Set `XENDIT_SECRET_KEY` to an account secret key with permission to create/read payment sessions, create/read payouts, read payout channels, read balances and read transactions. Set `XENDIT_WEBHOOK_TOKEN` to the dashboard verification token, `XENDIT_LIVE_MODE=false` for test keys (`xnd_development_...`) or `true` for production keys (`xnd_production_...`), and `XENDIT_PAYMENT_CHANNELS=GCASH,PAYMAYA,QRPH,CARDS` (adjust to channels approved for the account). `XENDIT_PAYOUTS_ENABLED` defaults to `true`; set it to `false` only as an emergency off switch. The server stores integer centavos and converts them exactly to pesos at the provider boundary. Test keys with `XENDIT_LIVE_MODE=false` move no real money; use a separate test database and never switch a test ledger into live mode.
 
-### Hosted checkout webhook
+### Switching from PayMongo
 
-In the PayMongo dashboard, open Settings → Webhooks and create an HTTPS endpoint:
+Settle all pending PayMongo checkouts and payouts before deploying migration 012. Historical payment methods and legacy payout holds are preserved. Migration 012 expires remaining legacy checkout reservations, supersedes existing active/pending payout accounts and cancels pending OTP challenges. Re-enter payout accounts and obtain school-account approval again. Release the API and mobile app together. Any unresolved legacy payout must be resolved manually with the previous provider; its hold is not released automatically.
 
-```text
-https://ledgify.jrmsu-tc.tech/v1/webhooks/paymongo
-```
+### Hosted checkout and payout webhooks
 
-Subscribe to `checkout_session.payment.paid`. Save the endpoint signing secret as `PAYMONGO_WEBHOOK_SECRET` in the Coolify runtime environment and redeploy if it changes. The backend verifies the raw body and the signed timestamp against the matching test/live signature. Repeated deliveries cannot create a second payment. The hosted checkout return address is generated by the server under `/v1/pay/return`; the mobile scheme is `ledgify://checkout-result`. The return itself never posts a payment.
+In the Xendit dashboard, configure the following HTTPS webhook URLs for the selected test/live account, using the same verification token in `XENDIT_WEBHOOK_TOKEN`:
 
-The commission rate defaults to 200 basis points (2%). Online collections credit the platform and school ledger balances after provider deductions. Cash stays outside the provider wallet; leave `COMMISSION_APPLIES_TO_CASH=false` unless you explicitly want a commission liability against the school's ledger. Voiding a payment is a ledger correction, not an automatic PayMongo refund.
+- `https://ledgify.jrmsu-tc.tech/v1/webhooks/xendit/sessions` — `payment_session.completed`, `payment_session.expired`.
+- `https://ledgify.jrmsu-tc.tech/v1/webhooks/xendit/payouts` — `payout.succeeded`, `payout.failed`, `payout.reversed`.
 
-### Transfers and payouts
+The server compares `x-callback-token` against the configured token, retrieves the resource from Xendit, and applies only verified accounting data. `PUBLIC_API_URL` must be HTTPS, including in development, for checkout success and cancellation URLs. A browser return never proves payment. Session links expire after 24 hours; reconciliation reads the session and its matching payment transaction. A completed session with unsettled fee data is retried after one minute. In test mode only, if the verified completed session's transaction or fee is still not ready after two minutes, it can be posted with zero provider fee; invalid or mismatched transactions are not overridden. Live mode never estimates the fee.
 
-Leave the wallet account variable empty until the institution has confirmed the PayMongo wallet and transfer setup, including institution codes, e-wallet account formats, and transfer fees. This disables withdrawals while allowing the rest of the API to start. Only the admin can withdraw platform funds; only the bursar can withdraw the school share. A school destination requires admin approval. Account changes and withdrawals require a password and OTP. The callback URL is supplied automatically per payout:
+The commission rate defaults to 200 basis points (2%). Online collections credit platform and school ledger balances after provider deductions. Cash stays outside the provider balance; leave `COMMISSION_APPLIES_TO_CASH=false` unless you explicitly want a commission liability against the school ledger. Voiding a payment is a ledger correction, not an automatic Xendit refund.
 
-```text
-https://ledgify.jrmsu-tc.tech/v1/webhooks/paymongo/transfers/{payoutId}
-```
+### Withdrawals
 
-This is a transfer-specific callback, not an additional fixed checkout webhook subscription. Its body is not authoritative: the backend retrieves the transfer from PayMongo before changing accounting. Pending transfers are polled by provider ID, or by the documented `reference_number` filter on `GET /v2/transfers` when the submission response was lost. Staff can also select **Reconcile transfer** on a pending payout they are authorized to view. The server retrieves the individual transfer and validates it against the saved payout before changing accounting. A missing, ambiguous or unverified result retains its hold; it is never resent automatically. If it persists, contact PayMongo with the payout reference. A payout interrupted before submission was recorded also retains its hold for investigation.
+Only the admin can withdraw platform funds; only the bursar can withdraw the school share. The bursar submits the school payout account and the admin approves it. The receiving institution list is retrieved from Xendit and cached for 15 minutes. The amount received must satisfy the channel's minimum, maximum and increment. Xendit selects the transfer route. The ledger holds the entire withdrawal, including the configured `PAYOUT_TRANSFER_FEE_CENTAVOS`. Live submissions check the provider cash balance first; test submissions skip that check, but both modes submit to Xendit and require sufficient Ledgify balance. Successful payouts use the verified actual fee when available; otherwise the reserved fee remains. A reversal after success returns only the amount received, not an assumed fee refund.
 
-References: [Hosted checkout quick start](https://docs.paymongo.com/docs/payment-channels-hosted-checkout-quick-start), [checkout concepts and webhooks](https://docs.paymongo.com/docs/payment-channels-key-concepts), and [money movement](https://docs.paymongo.com/docs/money-movement-moving-money-with-api).
+Ambiguous submission outcomes are not retried or treated as failures. The worker reads pending payouts every minute by provider ID or `reference_id`; a missing or ambiguous result retains the hold. Staff can also select **Reconcile transfer**. For an ambiguous checkout without a known session ID, retain the reservation until an authenticated webhook supplies the ID or the issue is resolved with Xendit; no checkout reference lookup endpoint is specified.
+
+### Test a payout
+
+1. Configure test keys, the verification token, the two webhooks and `XENDIT_LIVE_MODE=false`. Payouts are enabled by default.
+2. Complete a test hosted checkout to create a Ledgify balance. Wait for server verification and fee reconciliation.
+3. Add a payout account. For the school account, the bursar submits it and the admin approves it.
+4. Withdraw more than the transfer fee, within the channel limits and available balance, then confirm with the password and OTP.
+5. Wait for the webhook or the one-minute reconciliation, refresh payout history, or select **Reconcile transfer**.
 
 ## 4. MySMS and email
 
@@ -143,7 +148,7 @@ Payment receipts and voids, fee reminders, payout updates and financial-confirma
 
 ## 5. Expo/EAS deployment
 
-The existing EAS project ID and Android package are preserved. The iOS bundle identifier is set to `com.lem07.Ledgify` to match the existing Android identifier namespace; register it in the appropriate Apple Developer account if iOS is distributed. Browser checkout opens PayMongo in a separate tab from the authenticated checkout result screen. The browser return page directs the payer back to that original tab, which polls server-confirmed status. Closing the original tab loses the memory-only session; sign in again to view synchronized payments. The web origin must be explicitly included in `CORS_ALLOWED_ORIGINS`. The native configurations use the supplied school seal, SQLCipher, SecureStore and the `ledgify` deep-link scheme.
+The existing EAS project ID and Android package are preserved. The iOS bundle identifier is set to `com.lem07.Ledgify` to match the existing Android identifier namespace; register it in the appropriate Apple Developer account if iOS is distributed. Browser checkout opens Xendit in a separate tab from the authenticated checkout result screen. The browser return page directs the payer back to that original tab, which polls server-confirmed status. Closing the original tab loses the memory-only session; sign in again to view synchronized payments. The web origin must be explicitly included in `CORS_ALLOWED_ORIGINS`. The native configurations use the supplied school seal, SQLCipher, SecureStore and the `ledgify` deep-link scheme.
 
 The EAS development, preview and production profiles explicitly use `https://ledgify.jrmsu-tc.tech`. `.easignore` excludes the backend, Go command modules, root and nested `.env` files, and local credential files from the mobile build upload. Do not copy server variables into expo.dev. Review the associated EAS environments and remove any conflicting API URL or secret variables. The profiles require the appropriate account and platform credentials, supplied through EAS rather than source control. Place the Firebase Android `google-services.json` in the root before building; it is referenced by `app.json` and must not be excluded from the EAS upload. Never include the Firebase service account JSON, Gmail app password or backend environment in the EAS build. Remote Android push requires a freshly built native development, preview or production app; Expo Go cannot receive it.
 
@@ -182,8 +187,8 @@ All ledger, sync, payout, push and private-record endpoints require a bearer tok
 | Health | `GET /healthz` at the root |
 | Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/change-password`; `GET /me` |
 | Ledger | `GET/POST /fees`, `/members`, `/payments`; `GET/PUT /fees/{id}`, `/members/{id}`; `POST /fees/{id}/deactivate`, `/members/{id}/deactivate`, `/payments/{id}/void`; `GET /payments/{id}`, `/balances`, `/dashboard`, `/audit-logs` |
-| Checkout | `POST /checkouts`; `GET /checkouts/{id}`, `/pay/return`; `POST /webhooks/paymongo` |
-| Payout | `GET /payouts`, `/payouts/summary`, `/payout-institutions`; `GET/PUT /payout-accounts/{beneficiary}`; `POST /payout-accounts/{beneficiary}/approve`, `/payouts/prepare`, `/payouts/confirm`, `/payouts/{id}/reconcile`, `/webhooks/paymongo/transfers/{payoutId}` |
+| Checkout | `POST /checkouts`; `GET /checkouts/{id}`, `/pay/return`; `POST /webhooks/xendit/sessions` |
+| Payout | `GET /payouts`, `/payouts/summary`, `/payout-institutions`; `GET/PUT /payout-accounts/{beneficiary}`; `POST /payout-accounts/{beneficiary}/approve`, `/payouts/prepare`, `/payouts/confirm`, `/payouts/{id}/reconcile`, `/webhooks/xendit/payouts` |
 | OTP and SMS | `GET /otp/channels`; `POST /otp/{challengeId}/resend`, `/sms/reminders`, `/webhooks/mysms`; `GET /sms` |
 | Push | `POST /push/tokens` — authenticated admin, bursar or payer; body `{"token":"...","platform":"android"}`; returns 204 |
 | Sync | `POST /sync/push`; `GET /sync/pull?cursor=` |
@@ -197,12 +202,12 @@ The nine scheduled phases have been worked through. The following marks distingu
 | --- | --- | --- |
 | 1. Backend foundation | Done | `backend/commands/`, `backend/internal/config/`, `auth/`, `rbac/`, `store/`, `migrations/`, root command modules |
 | 2. Ledger | Done | `backend/internal/ledger/`, `httpapi/ledger.go`, audit and balance queries |
-| 3. Checkout | Done | `internal/paymongo/client.go`, `ledger/checkout.go`, `ledger/commission.go`, checkout webhook |
-| 4. Notifications, OTP and payouts | Not done | Core implementations in `internal/sms/`, `mail/`, `jobs/`, `otp/`, `payout/`; receiving institution display/type and e-wallet number formats still need provider confirmation; reference-based automatic and manual reconciliation delivered, but absent or ambiguous provider results retain their holds |
+| 3. Checkout | Done | `internal/xendit/`, `ledger/checkout.go`, `ledger/commission.go`, checkout webhook |
+| 4. Notifications, OTP and payouts | Done | Core implementations in `internal/sms/`, `mail/`, `jobs/`, `otp/`, `payout/`; Xendit channel metadata and account formats, OTP, payout submissions and reference-based reconciliation delivered; absent or ambiguous provider results retain their holds |
 | 5. Sync API | Done | `internal/sync/`, `httpapi/sync.go`, sync migrations |
 | 6. Mobile offline layer | Done | `lib/api/`, `lib/db/`, `lib/sync/`, `providers/LedgerProvider.tsx`; one pending edit per fee/member and online sign-out are implementation choices |
 | 7. Private-record encryption | Done | `internal/privatekeys/`, `lib/crypto/`, recovery screen; requires an authorized online reader and trusted key directory |
-| 8. Mobile screens | Not done | New theme, branding, role tabs, checkout, payout, SMS, receipt and profile screens; searchable provider-driven institution names/types remain incomplete; initial OTP channel availability and browser checkout delivered |
+| 8. Mobile screens | Done | New theme, branding, role tabs, checkout, payout, SMS, receipt and profile screens; searchable provider-driven channels and limits, OTP channel availability and browser checkout delivered |
 | 9. Deployment configuration | Done | Root `.env.example`, ignore files, `app.json`, `eas.json`, `Dockerfile`, entrypoint, `docker-compose.yml`, README |
 
-**STATUS: INCOMPLETE.** Phases 4 and 8 have outstanding requirements. All nine phases have received code; production readiness is not established. No tests, builds, linters or application verification were run, as instructed. Keep PayMongo in test mode and payouts disabled until provider-specific details, remaining UI requirements and release validation are complete.
+**STATUS: Code delivered, not tested.** Production readiness is not established. No tests, builds, linters or application verification were run, as instructed. Xendit payouts are enabled by default in test mode; validate the integration before moving to live keys.

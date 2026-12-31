@@ -9,12 +9,12 @@ import (
  "github.com/jackc/pgx/v5"
 )
 
-type Commission struct { RateBPS int `json:"rateBps"`; GrossCentavos int64 `json:"grossCentavos"`; PayMongoFeeCentavos int64 `json:"paymongoFeeCentavos"`; NetCentavos int64 `json:"netCentavos"`; CommissionCentavos int64 `json:"commissionCentavos"`; SchoolShareCentavos int64 `json:"schoolShareCentavos"` }
+type Commission struct { RateBPS int `json:"rateBps"`; GrossCentavos int64 `json:"grossCentavos"`; ProviderFeeCentavos int64 `json:"providerFeeCentavos"`; NetCentavos int64 `json:"netCentavos"`; CommissionCentavos int64 `json:"commissionCentavos"`; SchoolShareCentavos int64 `json:"schoolShareCentavos"` }
 type Payment struct {
  ID string `json:"id"`; PayerID string `json:"payerId"`; PayerName string `json:"payerName"`; FeeID string `json:"feeId"`; FeeName string `json:"feeName"`; Period; AmountCentavos int64 `json:"amountCentavos"`; Method string `json:"method"`; Status string `json:"status"`; CollectedByID *string `json:"collectedById"`; ReferenceNo string `json:"referenceNo"`; ClientOpID string `json:"clientOpId"`; RecordedAt time.Time `json:"recordedAt"`; VoidReason *string `json:"voidReason"`; Version int64 `json:"version"`; UpdatedAt time.Time `json:"updatedAt"`; DeletedAt *time.Time `json:"deletedAt"`; Commission *Commission `json:"commission,omitempty"`
 }
 type CashInput struct { PayerID string `json:"payerId"`; FeeID string `json:"feeId"`; Period; AmountCentavos int64 `json:"amountCentavos"`; ClientOpID string `json:"clientOpId"` }
-const paymentCols=`p.id::text,p.payer_id::text,u.name,p.fee_id::text,f.name,p.period_year,p.period_month,p.amount_centavos,p.method,p.status,p.collected_by::text,p.reference_no,p.client_op_id::text,p.recorded_at,p.void_reason,p.version,p.updated_at,p.deleted_at,c.rate_bps,c.gross_centavos,c.paymongo_fee_centavos,c.net_centavos,c.commission_centavos,c.school_share_centavos`
+const paymentCols=`p.id::text,p.payer_id::text,u.name,p.fee_id::text,f.name,p.period_year,p.period_month,p.amount_centavos,p.method,p.status,p.collected_by::text,p.reference_no,p.client_op_id::text,p.recorded_at,p.void_reason,p.version,p.updated_at,p.deleted_at,c.rate_bps,c.gross_centavos,c.provider_fee_centavos,c.net_centavos,c.commission_centavos,c.school_share_centavos`
 const paymentFrom=` FROM payments p JOIN users u ON u.id=p.payer_id JOIN fees f ON f.id=p.fee_id AND f.institution_id=u.institution_id LEFT JOIN commissions c ON c.payment_id=p.id AND $2<>'payer' WHERE u.institution_id=$1 AND ($2<>'payer' OR p.payer_id=$3) AND p.deleted_at IS NULL `
 func scanPayment(row pgx.Row)(Payment,error){
  var p Payment;var rate *int;var gross,fee,net,commission,school *int64
